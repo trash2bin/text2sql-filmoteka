@@ -1,0 +1,44 @@
+{
+  "$schema": "https://pg-language-server.com/latest/schema.json",
+
+  // Проверяем имена, типы и явные ошибки. Форматирование не включаем: файлы
+  // в db пишутся руками под psql, а не под форматтер.
+  "linter": {
+    "enabled": true,
+    "groups": {
+      "correctness": "error",
+      "typecheck": "error",
+      // Провижининг пересоздаёт схему с нуля, а не мигрирует живую базу:
+      // DROP SCHEMA и DELETE без WHERE здесь намеренные.
+      "destructive": "off",
+      // Стенд локальный и без трафика: блокировки и таймауты не о чем.
+      "safety": "off"
+    }
+  },
+  "typecheck": {
+    "enabled": true,
+    // Таблицы живут в filmoteka, читаемый слой в api, журнал в audit,
+    // манифест прав в access. Без этого списка проверка типов смотрит в public.
+    "searchPath": ["filmoteka", "api", "audit", "access"]
+  },
+
+  // Проверки схемы. Набор filmoteka — данные лабораторной работы, чужие для этого
+  // репозитория: их индексы и имена не наши, поэтому в отчёт не попадают.
+  "splinter": {
+    "enabled": true,
+    "ignore": ["filmoteka.*"]
+  },
+
+  "db": {
+    // Стенд из deploy/docker-compose.yml: порт 55432, БД filmoteka, роль lab.
+    // options=-c search_path=... нужен подсказкам и автодополнению: без него
+    // имена ищутся в public, где ничего нет.
+    "connectionString": "postgresql://lab:lab@127.0.0.1:55432/filmoteka?options=-c%20search_path%3Dfilmoteka%2Capi%2Caudit%2Caccess&sslmode=disable",
+    "connTimeoutSecs": 10,
+    // Выполнять пробные запросы разрешено только против локального стенда.
+    "allowStatementExecutionsAgainst": ["127.0.0.1/*", "localhost/*"]
+  }
+
+  // migrationsDir не задаём: db — не история миграций, а идемпотентный
+  // провижининг поверх живой базы. Схему берём из подключения, а не из файлов.
+}

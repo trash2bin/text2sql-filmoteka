@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:19
+    container_name: safe-text2sql-postgres
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-lab}
+      POSTGRES_DB: filmoteka
+    ports:
+      - "55432:5432"
+    volumes:
+      # только данные фильмотеки; роли и права применяет scripts/provision.sh
+      - ../db/init/00_filmoteka.sql:/docker-entrypoint-initdb.d/00_filmoteka.sql:ro
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d filmoteka"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+volumes:
+  pgdata:
