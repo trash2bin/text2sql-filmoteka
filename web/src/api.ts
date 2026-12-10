@@ -58,25 +58,31 @@ export interface Outcome {
   duration_ms: number;
 }
 
-export type QuestionKind = "single_choice" | "multi_choice" | "text";
-
 export interface Option {
   id: string;
   label: string;
 }
 
-export interface Question {
+export interface FreeTextQuestion {
   id: string;
-  kind: QuestionKind;
   title: string;
-  options?: Option[];
   required?: boolean;
 }
 
+export interface ChoiceQuestion {
+  id: string;
+  title: string;
+  options: Option[];
+  multiple?: boolean;
+  required?: boolean;
+}
+
+/** Вид вопроса выводится из списка: ядро присылает два отдельных списка. */
 export interface Interaction {
   id?: string;
   title?: string;
-  questions: Question[];
+  free_text?: FreeTextQuestion[];
+  choices?: ChoiceQuestion[];
 }
 
 export type StreamKind =

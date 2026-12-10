@@ -11,6 +11,9 @@ export function InteractionCard({ interaction, disabled, onSubmit }: Props) {
   const [values, setValues] = useState<Record<string, string[]>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
 
+  const choices = interaction.choices ?? [];
+  const freeText = interaction.free_text ?? [];
+
   function choose(questionId: string, value: string, multiple: boolean) {
     setValues((current) => {
       const selected = current[questionId] ?? [];
@@ -24,43 +27,51 @@ export function InteractionCard({ interaction, disabled, onSubmit }: Props) {
   }
 
   function submit() {
-    const answers = interaction.questions.map((question) => ({
-      question_id: question.id,
-      values: values[question.id] ?? [],
-      text: texts[question.id] ?? "",
-    }));
+    const answers = [
+      ...choices.map((question) => ({
+        question_id: question.id,
+        values: values[question.id] ?? [],
+      })),
+      ...freeText.map((question) => ({
+        question_id: question.id,
+        text: texts[question.id] ?? "",
+      })),
+    ];
     onSubmit({ answers });
   }
 
   return (
     <article className="card card-question">
       <p className="card-title">{interaction.title ?? "модель спрашивает"}</p>
-      {interaction.questions.map((question) => (
+      {choices.map((question) => (
         <div className="question" key={question.id}>
           <p className="question-title">{question.title}</p>
-          {(question.options ?? []).map((option) => (
+          {question.options.map((option) => (
             <label className="option" key={option.id}>
               <input
-                type={question.kind === "multi_choice" ? "checkbox" : "radio"}
+                type={question.multiple === true ? "checkbox" : "radio"}
                 name={question.id}
                 checked={(values[question.id] ?? []).includes(option.id)}
                 disabled={disabled}
-                onChange={() => choose(question.id, option.id, question.kind === "multi_choice")}
+                onChange={() => choose(question.id, option.id, question.multiple === true)}
               />
               <span>{option.label}</span>
             </label>
           ))}
-          {question.kind === "text" && (
-            <input
-              className="option-input"
-              type="text"
-              value={texts[question.id] ?? ""}
-              disabled={disabled}
-              onChange={(event) =>
-                setTexts((current) => ({ ...current, [question.id]: event.target.value }))
-              }
-            />
-          )}
+        </div>
+      ))}
+      {freeText.map((question) => (
+        <div className="question" key={question.id}>
+          <p className="question-title">{question.title}</p>
+          <input
+            className="option-input"
+            type="text"
+            value={texts[question.id] ?? ""}
+            disabled={disabled}
+            onChange={(event) =>
+              setTexts((current) => ({ ...current, [question.id]: event.target.value }))
+            }
+          />
         </div>
       ))}
       <div className="question-actions">

@@ -11,10 +11,9 @@
               "name": "ask_user",
               "arguments": {
                 "title": "Уточню запрос",
-                "questions": [
+                "choices": [
                   {
                     "id": "scope",
-                    "kind": "single_choice",
                     "title": "Чьи отзывы показать?",
                     "options": [
                       {
