@@ -85,7 +85,7 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("catalog loaded", "api_relations", len(schema.Relations))
 
-	sqlGuard, err := sqlguard.New(schema.Relations, sqlguard.DefaultFunctions, settings.MaxRows)
+	sqlGuard, err := sqlguard.New(schema.Relations, sqlguard.DefaultFunctions, sqlguard.DefaultOperators, sqlguard.DefaultTypes, settings.MaxRows)
 	if err != nil {
 		return err
 	}

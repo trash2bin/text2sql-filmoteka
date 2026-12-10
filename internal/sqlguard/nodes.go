@@ -7,31 +7,34 @@ import (
 
 // Разрешённые узлы дерева. Всё остальное отклоняется, поэтому список закрытый.
 var allowedNodes = map[string]bool{
-	"select_stmt":   true,
-	"range_var":     true,
-	"res_target":    true,
-	"column_ref":    true,
-	"a_star":        true,
-	"a_const":       true,
-	"string":        true,
-	"integer":       true,
-	"float":         true,
-	"boolean":       true,
-	"func_call":     true,
-	"a_expr":        true,
-	"bool_expr":     true,
-	"null_test":     true,
-	"type_cast":     true,
-	"case_expr":     true,
-	"case_when":     true,
-	"coalesce_expr": true,
-	"nullif_expr":   true,
-	"min_max_expr":  true,
-	"list":          true,
-	"sort_by":       true,
-	"join_expr":     true,
-	"alias":         true,
-	"a_array_expr":  true,
+	"select_stmt":       true,
+	"range_var":         true,
+	"res_target":        true,
+	"column_ref":        true,
+	"a_star":            true,
+	"a_const":           true,
+	"string":            true,
+	"integer":           true,
+	"float":             true,
+	"boolean":           true,
+	"func_call":         true,
+	"a_expr":            true,
+	"bool_expr":         true,
+	"boolean_test":      true,
+	"null_test":         true,
+	"row_expr":          true,
+	"sqlvalue_function": true,
+	"type_cast":         true,
+	"case_expr":         true,
+	"case_when":         true,
+	"coalesce_expr":     true,
+	"nullif_expr":       true,
+	"min_max_expr":      true,
+	"list":              true,
+	"sort_by":           true,
+	"join_expr":         true,
+	"alias":             true,
+	"a_array_expr":      true,
 }
 
 func nodeName(node *pg_query.Node) string {
@@ -53,10 +56,17 @@ func nodeName(node *pg_query.Node) string {
 // Обходит всё дерево через рефлексию протобафа: так ни один узел не проскочит
 // мимо проверки, даже если появится в неожиданном поле.
 func walk(message protoreflect.Message, visit func(*pg_query.Node) error) error {
-	if node, ok := message.Interface().(*pg_query.Node); ok {
-		if err := visit(node); err != nil {
-			return err
+	return walkMessage(message, func(message protoreflect.Message) error {
+		if node, ok := message.Interface().(*pg_query.Node); ok {
+			return visit(node)
 		}
+		return nil
+	})
+}
+
+func walkMessage(message protoreflect.Message, visit func(protoreflect.Message) error) error {
+	if err := visit(message); err != nil {
+		return err
 	}
 	var failure error
 	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
@@ -66,13 +76,13 @@ func walk(message protoreflect.Message, visit func(*pg_query.Node) error) error 
 		if field.IsList() {
 			list := value.List()
 			for index := 0; index < list.Len(); index++ {
-				if failure = walk(list.Get(index).Message(), visit); failure != nil {
+				if failure = walkMessage(list.Get(index).Message(), visit); failure != nil {
 					return false
 				}
 			}
 			return true
 		}
-		failure = walk(value.Message(), visit)
+		failure = walkMessage(value.Message(), visit)
 		return failure == nil
 	})
 	return failure

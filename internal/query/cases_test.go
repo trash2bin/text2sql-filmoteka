@@ -66,15 +66,18 @@ func service(t *testing.T, settings config.Config, model llm.Client, ready bool)
 	if err != nil {
 		t.Fatalf("catalog: %v", err)
 	}
-	sqlGuard, err := sqlguard.New(catalog.Relations, sqlguard.DefaultFunctions, settings.MaxRows)
+	sqlGuard, err := sqlguard.New(catalog.Relations, sqlguard.DefaultFunctions, sqlguard.DefaultOperators, sqlguard.DefaultTypes, settings.MaxRows)
 	if err != nil {
 		t.Fatalf("guard: %v", err)
 	}
 	runner, err := exec.New(exec.Options{
-		Pool:     agentPool,
-		Timeout:  settings.StatementLimit,
-		MaxRows:  settings.MaxRows,
-		MaxBytes: settings.MaxResultBytes,
+		Pool:        agentPool,
+		Timeout:     settings.StatementLimit,
+		LockTimeout: settings.LockTimeout,
+		WorkMemKB:   settings.WorkMemKB,
+		SearchPath:  settings.SearchPath,
+		MaxRows:     settings.MaxRows,
+		MaxBytes:    settings.MaxResultBytes,
 	})
 	if err != nil {
 		t.Fatalf("runner: %v", err)
@@ -316,9 +319,8 @@ func askUserResponse(t *testing.T, title string) llm.Response {
 	t.Helper()
 	arguments, err := json.Marshal(map[string]any{
 		"title": title,
-		"questions": []map[string]any{{
+		"choices": []map[string]any{{
 			"id":    "scope",
-			"kind":  "single_choice",
 			"title": "Какие отзывы показать?",
 			"options": []map[string]string{
 				{"id": "own", "label": "только мои"},

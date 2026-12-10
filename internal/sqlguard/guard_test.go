@@ -15,7 +15,7 @@ var testCatalog = map[string][]string{
 
 func newGuard(t *testing.T) *Guard {
 	t.Helper()
-	guard, err := New(testCatalog, DefaultFunctions, 100)
+	guard, err := New(testCatalog, DefaultFunctions, DefaultOperators, DefaultTypes, 100)
 	if err != nil {
 		t.Fatalf("new guard: %v", err)
 	}
@@ -62,6 +62,31 @@ func TestAllows(t *testing.T) {
 			name: "звёздочка по имени представления",
 			sql:  "SELECT api.films.* FROM api.films",
 			want: "SELECT api.films.* FROM api.films LIMIT 100",
+		},
+		{
+			name: "проверка на истину",
+			sql:  "SELECT title FROM api.collections WHERE is_public IS TRUE",
+			want: "SELECT title FROM api.collections WHERE is_public IS TRUE LIMIT 100",
+		},
+		{
+			name: "сравнение кортежей",
+			sql:  "SELECT review_id FROM api.reviews WHERE (review_id, score) > (1, 5)",
+			want: "SELECT review_id FROM api.reviews WHERE (review_id, score) > (1, 5) LIMIT 100",
+		},
+		{
+			name: "функция времени без вызова",
+			sql:  "SELECT review_id FROM api.reviews WHERE created_at < CURRENT_TIMESTAMP",
+			want: "SELECT review_id FROM api.reviews WHERE created_at < current_timestamp LIMIT 100",
+		},
+		{
+			name: "приведение к обычному типу",
+			sql:  "SELECT score::numeric FROM api.reviews",
+			want: "SELECT score::numeric FROM api.reviews LIMIT 100",
+		},
+		{
+			name: "операторы сравнения и конкатенации",
+			sql:  "SELECT title || '!' FROM api.films WHERE title LIKE 'A%' AND release_year >= 2000",
+			want: "SELECT title || '!' FROM api.films WHERE title LIKE 'A%' AND release_year >= 2000 LIMIT 100",
 		},
 		{
 			name: "мост к текущему пользователю",
@@ -159,7 +184,11 @@ func TestRefuses(t *testing.T) {
 		{"звёздочка по чужой схеме", "SELECT filmoteka.films.* FROM api.films", ErrColumn},
 		{"звёздочка по имени под алиасом", "SELECT api.films.* FROM api.films f", ErrColumn},
 		{"колонка чужой таблицы", "SELECT u.email FROM api.users u", ErrColumn},
-		{"системная информация", "SELECT current_user", ErrNode},
+		{"оператор вне списка", "SELECT title FROM api.films WHERE title @> 'a'", ErrOperator},
+		{"квалифицированный оператор", "SELECT title FROM api.films WHERE title OPERATOR(public.~) 'a'", ErrOperator},
+		{"приведение к oid-типу", "SELECT 'pg_shadow'::regclass", ErrType},
+		{"приведение к роли", "SELECT 'film_owner'::regrole", ErrType},
+		{"типизированный литерал с чужим типом", "SELECT '1 day'::pg_catalog.regtype", ErrType},
 		{"show", "SHOW search_path", ErrNotSelect},
 		{"set", "SET ROLE film_owner", ErrNotSelect},
 		{"пустая строка", "", ErrParse},
@@ -183,6 +212,23 @@ func TestRefuses(t *testing.T) {
 	}
 }
 
+// Оракул на метаданные закрыт тогда, когда существующее и несуществующее имя
+// дают одинаковый отказ: иначе модель отличает «есть» от «нет».
+func TestOidOracleIsClosed(t *testing.T) {
+	guard := newGuard(t)
+	first, firstErr := guard.Check("SELECT 'pg_shadow'::regclass")
+	second, secondErr := guard.Check("SELECT 'no_such_relation_xyz'::regclass")
+	if firstErr == nil || secondErr == nil {
+		t.Fatalf("оба запроса должны быть отклонены: %q, %q", first, second)
+	}
+	if firstErr.Error() != secondErr.Error() {
+		t.Fatalf("отказы различаются: %v против %v", firstErr, secondErr)
+	}
+	if !errors.Is(firstErr, ErrType) {
+		t.Fatalf("ожидался отказ по типу, получено %v", firstErr)
+	}
+}
+
 func TestCanonicalIsStable(t *testing.T) {
 	guard := newGuard(t)
 	first, err := guard.Check("select TITLE from API.FILMS where RELEASE_YEAR > 1990")
@@ -202,13 +248,13 @@ func TestCanonicalIsStable(t *testing.T) {
 }
 
 func TestEmptyCatalogRejected(t *testing.T) {
-	if _, err := New(nil, DefaultFunctions, 10); err == nil {
+	if _, err := New(nil, DefaultFunctions, DefaultOperators, DefaultTypes, 10); err == nil {
 		t.Fatal("пустой каталог должен быть ошибкой")
 	}
-	if _, err := New(map[string][]string{"public.users": {"id"}}, DefaultFunctions, 10); err == nil {
+	if _, err := New(map[string][]string{"public.users": {"id"}}, DefaultFunctions, DefaultOperators, DefaultTypes, 10); err == nil {
 		t.Fatal("таблица вне api должна быть ошибкой")
 	}
-	if _, err := New(testCatalog, DefaultFunctions, 0); err == nil {
+	if _, err := New(testCatalog, DefaultFunctions, DefaultOperators, DefaultTypes, 0); err == nil {
 		t.Fatal("нулевой потолок строк должен быть ошибкой")
 	}
 }

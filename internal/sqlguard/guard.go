@@ -13,17 +13,21 @@ import (
 type Guard struct {
 	relations map[string]map[string]bool
 	functions map[string]bool
+	operators map[string]bool
+	types     map[string]bool
 	maxRows   int32
 }
 
 // Каталог приходит в виде {"api.films": ["film_id", "title"]}.
-func New(relations map[string][]string, functions []string, maxRows int) (*Guard, error) {
+func New(relations map[string][]string, functions, operators, types []string, maxRows int) (*Guard, error) {
 	if maxRows < 1 {
 		return nil, errors.New("sqlguard: maxRows must be positive")
 	}
 	guard := &Guard{
 		relations: make(map[string]map[string]bool, len(relations)),
 		functions: make(map[string]bool, len(functions)),
+		operators: make(map[string]bool, len(operators)),
+		types:     make(map[string]bool, len(types)),
 		maxRows:   int32(maxRows),
 	}
 	for name, columns := range relations {
@@ -44,6 +48,12 @@ func New(relations map[string][]string, functions []string, maxRows int) (*Guard
 	}
 	for _, function := range functions {
 		guard.functions[strings.ToLower(function)] = true
+	}
+	for _, operator := range operators {
+		guard.operators[operator] = true
+	}
+	for _, name := range types {
+		guard.types[strings.ToLower(name)] = true
 	}
 	return guard, nil
 }
@@ -70,6 +80,9 @@ func (g *Guard) Check(raw string) (string, error) {
 	}
 	scope, err := g.collectScope(tree)
 	if err != nil {
+		return "", err
+	}
+	if err := g.checkTypes(tree); err != nil {
 		return "", err
 	}
 	if err := g.checkNodes(tree, scope); err != nil {

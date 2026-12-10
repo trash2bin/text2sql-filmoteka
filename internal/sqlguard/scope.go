@@ -64,6 +64,8 @@ func (g *Guard) checkNodes(tree *pg_query.ParseResult, scope map[string]map[stri
 			return resolveColumn(node.GetColumnRef(), scope, visible)
 		case node.GetFuncCall() != nil:
 			return g.resolveFunction(node.GetFuncCall())
+		case node.GetAExpr() != nil:
+			return g.resolveOperator(node.GetAExpr())
 		}
 		return nil
 	})

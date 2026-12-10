@@ -9,6 +9,8 @@ var (
 	ErrRelation  = errors.New("relation is not allowed")
 	ErrColumn    = errors.New("column is not allowed")
 	ErrFunction  = errors.New("function is not allowed")
+	ErrOperator  = errors.New("operator is not allowed")
+	ErrType      = errors.New("type is not allowed")
 )
 
 // Причина для аудита. Модель получает текст ошибки, пользователь единый отказ,
