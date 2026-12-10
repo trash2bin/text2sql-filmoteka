@@ -1,0 +1,90 @@
+// Пакет sqlguard проверяет SQL от модели и возвращает каноническую форму для
+// исполнения; проверки разложены по файлам shape, nodes, scope, functions, limit.
+package sqlguard
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	pg_query "github.com/pganalyze/pg_query_go/v6"
+)
+
+type Guard struct {
+	relations map[string]map[string]bool
+	functions map[string]bool
+	maxRows   int32
+}
+
+// Каталог приходит в виде {"api.films": ["film_id", "title"]}.
+func New(relations map[string][]string, functions []string, maxRows int) (*Guard, error) {
+	if maxRows < 1 {
+		return nil, errors.New("sqlguard: maxRows must be positive")
+	}
+	guard := &Guard{
+		relations: make(map[string]map[string]bool, len(relations)),
+		functions: make(map[string]bool, len(functions)),
+		maxRows:   int32(maxRows),
+	}
+	for name, columns := range relations {
+		if !strings.HasPrefix(name, "api.") {
+			return nil, fmt.Errorf("sqlguard: relation %q is outside the api schema", name)
+		}
+		if len(columns) == 0 {
+			return nil, fmt.Errorf("sqlguard: relation %q has no columns", name)
+		}
+		known := make(map[string]bool, len(columns))
+		for _, column := range columns {
+			known[column] = true
+		}
+		guard.relations[name] = known
+	}
+	if len(guard.relations) == 0 {
+		return nil, errors.New("sqlguard: catalog is empty")
+	}
+	for _, function := range functions {
+		guard.functions[strings.ToLower(function)] = true
+	}
+	return guard, nil
+}
+
+// На вход идёт текст от модели, на выходе канонический SQL или *Error с причиной отказа.
+func (g *Guard) Check(raw string) (string, error) {
+	tree, err := pg_query.Parse(raw)
+	if err != nil {
+		return "", &Error{Kind: ErrParse, Detail: firstLine(err.Error())}
+	}
+	if len(tree.Stmts) == 0 {
+		return "", &Error{Kind: ErrParse, Detail: "empty query"}
+	}
+	if len(tree.Stmts) != 1 {
+		return "", &Error{Kind: ErrNotSelect, Detail: fmt.Sprintf("%d statements", len(tree.Stmts))}
+	}
+	statement := tree.Stmts[0].Stmt
+	selectStmt := statement.GetSelectStmt()
+	if selectStmt == nil {
+		return "", &Error{Kind: ErrNotSelect, Detail: nodeName(statement)}
+	}
+	if err := checkShape(selectStmt); err != nil {
+		return "", err
+	}
+	scope, err := g.collectScope(tree)
+	if err != nil {
+		return "", err
+	}
+	if err := g.checkNodes(tree, scope); err != nil {
+		return "", err
+	}
+	selectStmt.LimitCount = g.limitNode(selectStmt.LimitCount)
+	selectStmt.LimitOption = pg_query.LimitOption_LIMIT_OPTION_COUNT
+
+	canonical, err := pg_query.Deparse(tree)
+	if err != nil {
+		return "", &Error{Kind: ErrParse, Detail: "canonical form: " + firstLine(err.Error())}
+	}
+	canonical = strings.TrimSpace(canonical)
+	if err := verifyCanonical(canonical); err != nil {
+		return "", err
+	}
+	return canonical, nil
+}

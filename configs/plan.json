@@ -1,0 +1,9 @@
+{
+  "max_turns": 4,
+  "max_cost_usd": 0.5,
+  "max_tool_calls": 3,
+  "max_duration_ms": 60000,
+  "thinking": "low",
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "pool": "paid"
+}

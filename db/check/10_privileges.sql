@@ -150,6 +150,25 @@ JOIN pg_roles granted ON granted.oid = am.roleid
 JOIN pg_roles member ON member.oid = am.member
 WHERE granted.rolname ~ '^viewer_[0-9]+$' AND member.rolname <> 'llm_agent';
 
+-- Имя роли кодирует user_id, по нему работает api.current_user_id(): расхождение с
+-- таблицей означает, что роль ссылается на несуществующего пользователя.
+INSERT INTO report
+SELECT 'error', 'роли и пользователи', r.rolname,
+       format('нет filmoteka.users с user_id = %s', substring(r.rolname from 8))
+FROM pg_roles r
+WHERE r.rolname ~ '^viewer_[0-9]+$'
+  AND NOT EXISTS (
+      SELECT 1 FROM filmoteka.users u WHERE u.user_id = substring(r.rolname from 8)::integer
+  );
+
+INSERT INTO report
+SELECT 'warning', 'роли и пользователи', 'user_id = ' || u.user_id,
+       format('нет роли viewer_%s', u.user_id)
+FROM filmoteka.users u
+WHERE NOT EXISTS (
+    SELECT 1 FROM pg_roles r WHERE r.rolname = 'viewer_' || u.user_id
+);
+
 -- Представления.
 INSERT INTO report
 SELECT 'error', 'представления', 'api', 'в схеме api нет ни одного представления'

@@ -1,0 +1,29 @@
+{
+  "responses": [
+    {
+      "message": {
+        "role": "assistant",
+        "parts": [
+          {
+            "kind": "tool_call",
+            "tool_call": {
+              "id": "scripted-1",
+              "name": "run_read_query",
+              "arguments": {
+                "sql": "SELECT f.title, f.release_year, count(r.review_id) AS reviews FROM api.films f LEFT JOIN api.reviews r ON r.film_id = f.film_id GROUP BY f.title, f.release_year ORDER BY reviews DESC, f.title"
+              }
+            }
+          }
+        ]
+      },
+      "usage": {"provider": "scripted", "model": "scripted", "input_tokens": 420, "output_tokens": 38}
+    },
+    {
+      "message": {
+        "role": "assistant",
+        "parts": [{"kind": "text", "text": "готово"}]
+      },
+      "usage": {"provider": "scripted", "model": "scripted", "input_tokens": 480, "output_tokens": 4}
+    }
+  ]
+}

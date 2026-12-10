@@ -7,3 +7,6 @@
 .pi/
 .agents/skills/
 .pgdocs/
+
+# артефакты прогонов в браузере
+.playwright-mcp/

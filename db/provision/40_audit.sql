@@ -11,12 +11,23 @@ CREATE TABLE IF NOT EXISTS audit.query_audit (
     user_id           integer,
     query_text        text NOT NULL,
     query_fingerprint text,
-    decision          text NOT NULL CHECK (decision IN ('allowed', 'refused')),
+    decision          text NOT NULL,
     refusal_layer     text,
     reason            text,
     duration_ms       integer,
-    row_count         integer
+    row_count         integer,
+    trace             jsonb,
+    answer            jsonb
 );
+
+-- стенд, поднятый до этой стадии: колонки добавляются, схема свежей базы уже полная
+ALTER TABLE audit.query_audit ADD COLUMN IF NOT EXISTS trace jsonb;
+ALTER TABLE audit.query_audit ADD COLUMN IF NOT EXISTS answer jsonb;
+
+-- 'answered' это ответ модели без запроса: приветствие или уточнение словами
+ALTER TABLE audit.query_audit DROP CONSTRAINT IF EXISTS query_audit_decision_check;
+ALTER TABLE audit.query_audit ADD CONSTRAINT query_audit_decision_check
+    CHECK (decision IN ('allowed', 'answered', 'refused'));
 
 CREATE INDEX IF NOT EXISTS query_audit_created_at_idx ON audit.query_audit (created_at);
 

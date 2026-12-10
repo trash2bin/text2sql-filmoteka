@@ -1,0 +1,32 @@
+{
+  "models": {
+    "deepseek/deepseek-v4.1-flash-1017": {
+      "id": "deepseek/deepseek-v4.1-flash-1017",
+      "provider": "polza",
+      "capabilities": {
+        "streaming": true,
+        "tool_calling": true,
+        "thinking_levels": []
+      },
+      "pricing": {
+        "input_per_million": 0,
+        "output_per_million": 0,
+        "cache_read_per_million": 0,
+        "cache_write_per_million": 0,
+        "reasoning_per_million": 0
+      }
+    }
+  },
+  "providers": {
+    "polza": {
+      "name": "polza",
+      "pool": "paid",
+      "retries": 2,
+      "timeout_ms": 60000,
+      "error_patterns": [
+        {"pattern": "429|rate limit", "wait": "5s"},
+        {"pattern": "401|unauthorized|invalid api key", "wait": "1m"}
+      ]
+    }
+  }
+}

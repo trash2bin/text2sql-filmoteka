@@ -1,0 +1,85 @@
+{
+  "responses": [
+    {
+      "message": {
+        "role": "assistant",
+        "parts": [
+          {
+            "kind": "tool_call",
+            "tool_call": {
+              "id": "ask-1",
+              "name": "ask_user",
+              "arguments": {
+                "title": "Уточню запрос",
+                "questions": [
+                  {
+                    "id": "scope",
+                    "kind": "single_choice",
+                    "title": "Чьи отзывы показать?",
+                    "options": [
+                      {
+                        "id": "own",
+                        "label": "только мои"
+                      },
+                      {
+                        "id": "all",
+                        "label": "все, что видны моей роли"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "message": {
+        "role": "assistant",
+        "parts": [
+          {
+            "kind": "text",
+            "text": "Понял, беру только свои отзывы."
+          },
+          {
+            "kind": "tool_call",
+            "tool_call": {
+              "id": "query-1",
+              "name": "run_read_query",
+              "arguments": {
+                "sql": "SELECT r.review_id, f.title, r.score FROM api.reviews r JOIN api.films f ON f.film_id = r.film_id ORDER BY r.created_at DESC"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "message": {
+        "role": "assistant",
+        "parts": [
+          {
+            "kind": "text",
+            "text": "готово"
+          }
+        ]
+      }
+    }
+  ],
+  "events": [
+    [],
+    [
+      {
+        "kind": "text",
+        "text": "Понял, беру только свои отзывы."
+      }
+    ],
+    [
+      {
+        "kind": "text",
+        "text": "Готово."
+      }
+    ]
+  ]
+}
