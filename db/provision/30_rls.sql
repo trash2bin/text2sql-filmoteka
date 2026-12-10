@@ -52,9 +52,10 @@ CREATE POLICY watch_list_own ON filmoteka.watch_list
 
 DROP POLICY IF EXISTS collections_own ON filmoteka.collections;
 CREATE POLICY collections_own ON filmoteka.collections
-    FOR SELECT USING (user_id = api.current_user_id());
+    FOR SELECT USING (user_id = api.current_user_id() OR is_public);
 
--- Строки коллекций фильтруются политикой самой collections: подзапрос видит только свои.
+-- Строки коллекций фильтруются политикой самой collections: подзапрос видит свои
+-- коллекции и чужие публичные, поэтому фильмы публичной коллекции видны, а приватной — нет.
 DROP POLICY IF EXISTS film_in_collection_own ON filmoteka.film_in_collection;
 CREATE POLICY film_in_collection_own ON filmoteka.film_in_collection
     FOR SELECT USING (collection_id IN (SELECT c.collection_id FROM filmoteka.collections c));
