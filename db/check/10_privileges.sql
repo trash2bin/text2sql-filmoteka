@@ -265,6 +265,20 @@ FROM (
 ) owned
 WHERE owner <> 'film_owner';
 
+-- Пределы, которые не выставляются в транзакции: параметр суперпользовательский,
+-- значит на уровне базы.
+INSERT INTO report
+SELECT 'error', 'настройки', current_database(), 'temp_file_limit не выставлен на уровне базы'
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM pg_db_role_setting s
+    JOIN pg_database d ON d.oid = s.setdatabase
+    CROSS JOIN LATERAL unnest(s.setconfig) AS setting
+    WHERE d.datname = current_database()
+      AND s.setrole = 0
+      AND setting LIKE 'temp_file_limit=%'
+);
+
 -- Манифест.
 INSERT INTO report
 SELECT 'error', 'манифест', 'access.expected_privilege', 'манифест пуст'

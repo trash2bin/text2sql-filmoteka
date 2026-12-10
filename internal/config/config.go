@@ -21,6 +21,9 @@ type Config struct {
 	MaxResultBytes int
 	MaxQueryCost   float64
 	StatementLimit time.Duration
+	LockTimeout    time.Duration
+	WorkMemKB      int
+	SearchPath     string
 	QuestionMax    int
 	AskTimeout     time.Duration
 	ReplyTimeout   time.Duration
@@ -57,6 +60,9 @@ func Load() (Config, error) {
 		MaxResultBytes: values.integer("MAX_RESULT_BYTES", 256<<10),
 		MaxQueryCost:   values.decimal("MAX_QUERY_COST", 5000),
 		StatementLimit: values.millis("STATEMENT_TIMEOUT_MS", 2000),
+		LockTimeout:    values.millis("LOCK_TIMEOUT_MS", 1000),
+		WorkMemKB:      values.integer("WORK_MEM_KB", 4096),
+		SearchPath:     env("SEARCH_PATH", "api, pg_catalog"),
 		QuestionMax:    values.integer("QUESTION_MAX_RUNES", 500),
 		AskTimeout:     values.millis("ASK_TIMEOUT_MS", 60000),
 		ReplyTimeout:   values.millis("REPLY_TIMEOUT_MS", 600000),
@@ -97,6 +103,15 @@ func Load() (Config, error) {
 	}
 	if config.AskTimeout <= 0 {
 		return Config{}, errors.New("config: ASK_TIMEOUT_MS must be positive")
+	}
+	if config.LockTimeout <= 0 {
+		return Config{}, errors.New("config: LOCK_TIMEOUT_MS must be positive")
+	}
+	if config.WorkMemKB < 1 {
+		return Config{}, errors.New("config: WORK_MEM_KB must be positive")
+	}
+	if !validSearchPath(config.SearchPath) {
+		return Config{}, fmt.Errorf("config: SEARCH_PATH is not a list of schema names: %q", config.SearchPath)
 	}
 	if config.ReplyTimeout <= 0 {
 		return Config{}, errors.New("config: REPLY_TIMEOUT_MS must be positive")
@@ -183,6 +198,26 @@ func loadDotEnv(path string) {
 			_ = os.Setenv(key, value)
 		}
 	}
+}
+
+// search_path подставляется в SET LOCAL, поэтому имя схемы проверяется посимвольно:
+// список из окружения не должен добавлять инструкции.
+func validSearchPath(path string) bool {
+	for _, schema := range strings.Split(path, ",") {
+		schema = strings.TrimSpace(schema)
+		if schema == "" {
+			return false
+		}
+		for index, symbol := range schema {
+			switch {
+			case symbol == '_' || symbol >= 'a' && symbol <= 'z':
+			case symbol >= '0' && symbol <= '9' && index > 0:
+			default:
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func defaultBaseURL(provider string) string {

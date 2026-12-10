@@ -117,6 +117,10 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON DATABASE filmoteka FROM PUBLIC;
 GRANT CONNECT ON DATABASE filmoteka TO llm_agent, app_writer;
 
+-- temp_file_limit суперпользовательский: в транзакции его не выставить, поэтому предел
+-- ставится на уровне базы и применяется ко всем соединениям.
+ALTER DATABASE filmoteka SET temp_file_limit = '64MB';
+
 -- Встроенные функции остаются доступны, EXECUTE на пользовательских не выдаётся PUBLIC.
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA filmoteka FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE lab IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;

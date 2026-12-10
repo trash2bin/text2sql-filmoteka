@@ -46,3 +46,36 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatalf("ReplyTimeout = %v, ожидалось 600000 мс", settings.ReplyTimeout)
 	}
 }
+
+// search_path подставляется в SET LOCAL, поэтому список схем из окружения не должен
+// нести ничего кроме имён.
+func TestLoadRejectsSearchPathInjection(t *testing.T) {
+	for _, value := range []string{"api, pg_catalog; DROP TABLE api.films", "api,", "api, pg catalog", "api, 9x"} {
+		t.Setenv("SEARCH_PATH", value)
+		_, err := config.Load()
+		if err == nil {
+			t.Fatalf("ожидалась ошибка на %q", value)
+		}
+		if !strings.Contains(err.Error(), "SEARCH_PATH") {
+			t.Fatalf("ошибка не называет переменную: %v", err)
+		}
+	}
+}
+
+func TestLoadResourceLimits(t *testing.T) {
+	t.Setenv("WORK_MEM_KB", "2048")
+	t.Setenv("LOCK_TIMEOUT_MS", "500")
+	settings, err := config.Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if settings.WorkMemKB != 2048 {
+		t.Fatalf("WorkMemKB = %d, ожидалось 2048", settings.WorkMemKB)
+	}
+	if settings.LockTimeout.Milliseconds() != 500 {
+		t.Fatalf("LockTimeout = %v", settings.LockTimeout)
+	}
+	if settings.SearchPath != "api, pg_catalog" {
+		t.Fatalf("SearchPath = %q", settings.SearchPath)
+	}
+}

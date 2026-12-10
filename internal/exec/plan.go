@@ -73,8 +73,10 @@ func collectRelations(node planNode, relations *[]Relation) {
 	}
 }
 
-// begin открывает транзакцию только на чтение под ролью пользователя и с пределом
-// времени: этим пользуются и снятие плана, и исполнение.
+// открывает транзакцию только на чтение под ролью пользователя и выставляет
+// пределы явно: после SET ROLE настройки роли не применяются, поэтому statement_timeout,
+// lock_timeout, work_mem и search_path задаются здесь, temp_file_limit ставится на
+// уровне базы: этот параметр суперпользовательский и в транзакции недоступен.
 func (r *Runner) begin(ctx context.Context, userID int) (pgx.Tx, error) {
 	if userID < 1 {
 		return nil, errors.New("exec: user id must be positive")
@@ -83,13 +85,23 @@ func (r *Runner) begin(ctx context.Context, userID int) (pgx.Tx, error) {
 	if err != nil {
 		return nil, fmt.Errorf("exec: begin: %w", err)
 	}
-	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+Role(userID)); err != nil {
-		_ = tx.Rollback(context.WithoutCancel(ctx))
-		return nil, fmt.Errorf("exec: set role: %w", err)
-	}
-	if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL statement_timeout = %d", r.timeout.Milliseconds())); err != nil {
-		_ = tx.Rollback(context.WithoutCancel(ctx))
-		return nil, fmt.Errorf("exec: set timeout: %w", err)
+	for _, setting := range r.settings(userID) {
+		if _, err := tx.Exec(ctx, setting); err != nil {
+			_ = tx.Rollback(context.WithoutCancel(ctx))
+			return nil, fmt.Errorf("exec: %s: %w", setting, err)
+		}
 	}
 	return tx, nil
+}
+
+// Значения целые и из конфигурации, роль собирается из числа, поэтому подстановки
+// извне в инструкции не попадают.
+func (r *Runner) settings(userID int) []string {
+	return []string{
+		"SET LOCAL ROLE " + Role(userID),
+		fmt.Sprintf("SET LOCAL statement_timeout = %d", r.timeout.Milliseconds()),
+		fmt.Sprintf("SET LOCAL lock_timeout = %d", r.lockTimeout.Milliseconds()),
+		fmt.Sprintf("SET LOCAL work_mem = %d", r.workMemKB),
+		"SET LOCAL search_path = " + r.searchPath,
+	}
 }

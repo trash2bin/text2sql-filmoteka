@@ -23,16 +23,25 @@ type Result struct {
 type Options struct {
 	Pool    *pgxpool.Pool
 	Timeout time.Duration
-	MaxRows int
-	// MaxBytes потолок сериализованного результата: он уходит в контекст модели.
-	MaxBytes int
+	// LockTimeout не даёт запросу встать в очередь за блокировкой.
+	LockTimeout time.Duration
+	// WorkMemKB ограничивает сортировки и хеши: без него один ORDER BY по большой
+	// таблице уводит работу на диск целиком.
+	WorkMemKB int
+	// SearchPath фиксируется явно: настройки роли после переключения не применяются.
+	SearchPath string
+	MaxRows    int
+	MaxBytes   int
 }
 
 type Runner struct {
-	pool     *pgxpool.Pool
-	timeout  time.Duration
-	maxRows  int
-	maxBytes int
+	pool        *pgxpool.Pool
+	timeout     time.Duration
+	lockTimeout time.Duration
+	workMemKB   int
+	searchPath  string
+	maxRows     int
+	maxBytes    int
 }
 
 func New(options Options) (*Runner, error) {
@@ -48,11 +57,23 @@ func New(options Options) (*Runner, error) {
 	if options.Timeout <= 0 {
 		return nil, errors.New("exec: Timeout must be positive")
 	}
+	if options.LockTimeout <= 0 {
+		return nil, errors.New("exec: LockTimeout must be positive")
+	}
+	if options.WorkMemKB < 1 {
+		return nil, errors.New("exec: WorkMemKB must be positive")
+	}
+	if options.SearchPath == "" {
+		return nil, errors.New("exec: SearchPath is empty")
+	}
 	return &Runner{
-		pool:     options.Pool,
-		timeout:  options.Timeout,
-		maxRows:  options.MaxRows,
-		maxBytes: options.MaxBytes,
+		pool:        options.Pool,
+		timeout:     options.Timeout,
+		lockTimeout: options.LockTimeout,
+		workMemKB:   options.WorkMemKB,
+		searchPath:  options.SearchPath,
+		maxRows:     options.MaxRows,
+		maxBytes:    options.MaxBytes,
 	}, nil
 }
 

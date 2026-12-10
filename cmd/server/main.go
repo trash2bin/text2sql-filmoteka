@@ -90,10 +90,13 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	runner, err := exec.New(exec.Options{
-		Pool:     agentPool,
-		Timeout:  settings.StatementLimit,
-		MaxRows:  settings.MaxRows,
-		MaxBytes: settings.MaxResultBytes,
+		Pool:        agentPool,
+		Timeout:     settings.StatementLimit,
+		LockTimeout: settings.LockTimeout,
+		WorkMemKB:   settings.WorkMemKB,
+		SearchPath:  settings.SearchPath,
+		MaxRows:     settings.MaxRows,
+		MaxBytes:    settings.MaxResultBytes,
 	})
 	if err != nil {
 		return err
