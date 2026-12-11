@@ -1,5 +1,6 @@
 // Пакет catalog читает схему из pg_catalog: отношения для валидатора и текст для
-// модели. Отбор того, что модели видеть нельзя, появится здесь же.
+// модели. Модели показывается только схема api: базовые таблицы и журнал в её
+// описании выдали бы имена объектов, к которым доступа нет.
 package catalog
 
 import (
@@ -101,6 +102,13 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (Catalog, error) {
 		return Catalog{}, fmt.Errorf("catalog: api schema has no relations")
 	}
 
+	visible := make([]string, 0, len(relations))
+	for _, key := range order {
+		if _, ok := relations[key]; ok {
+			visible = append(visible, key)
+		}
+	}
+
 	foreignKeys, err := loadForeignKeys(ctx, pool)
 	if err != nil {
 		return Catalog{}, err
@@ -112,7 +120,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (Catalog, error) {
 	return Catalog{
 		Relations: relations,
 		Base:      base,
-		Schema:    render(order, found, foreignKeys),
+		Schema:    render(visible, found, foreignKeys),
 	}, nil
 }
 
