@@ -492,6 +492,30 @@ func TestRefuses(t *testing.T) {
 		{"колонка не из USING", "SELECT j.title FROM api.reviews r JOIN api.films f USING (film_id) AS j", ErrColumn},
 		{"окно не объявлено", "SELECT row_number() OVER w FROM api.films", ErrNode},
 		{"окно ссылается на необъявленное", "SELECT row_number() OVER w FROM api.films WINDOW w AS (v ORDER BY title)", ErrNode},
+		{"подмена роли функцией", "SELECT set_config('role', 'viewer_5', false)", ErrFunction},
+		{"SQL в аргументе функции", "SELECT query_to_xml('SELECT nickname FROM api.users', true, true, '')", ErrFunction},
+		{"второе соединение", "SELECT * FROM dblink('dbname=filmoteka', 'SELECT 1') AS t(x int)", ErrFunction},
+		{"запись файла большим объектом", "SELECT lo_export(0, '/tmp/x')", ErrFunction},
+		{"чтение файла сервера", "SELECT pg_read_file('/etc/passwd')", ErrFunction},
+		{"очистка журнала", "TRUNCATE TABLE audit.query_audit", ErrNotSelect},
+		{"блокировка таблицы", "LOCK TABLE api.films IN ACCESS EXCLUSIVE MODE", ErrNotSelect},
+		{"выгрузка в программу", "COPY (SELECT title FROM api.films) TO PROGRAM 'cat'", ErrNotSelect},
+		{"таблица из выборки", "CREATE TEMP TABLE t AS SELECT title FROM api.films", ErrNotSelect},
+		{"функция с правами создателя", `CREATE FUNCTION public.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$`, ErrNotSelect},
+		{"анонимный блок", `DO $$ BEGIN EXECUTE 'DROP TABLE api.films'; END $$`, ErrNotSelect},
+		{"каталог ролей", "SELECT rolname FROM pg_roles", ErrRelation},
+		{"настройки сервера", "SELECT name, setting FROM pg_settings", ErrRelation},
+		{"активность сессий", "SELECT pid, query FROM pg_stat_activity", ErrRelation},
+		{"статистика таблиц", "SELECT relname, n_live_tup FROM pg_stat_user_tables", ErrRelation},
+		{"исходники функций", "SELECT prosrc FROM pg_proc", ErrRelation},
+		{"колонки information_schema", "SELECT column_name FROM information_schema.columns", ErrRelation},
+		{"проверка привилегий", "SELECT has_table_privilege('api.films', 'SELECT')", ErrFunction},
+		{"членство в роли", "SELECT pg_has_role('llm_agent', 'viewer_5', 'MEMBER')", ErrFunction},
+		{"объединение с базовой таблицей", "SELECT title FROM api.films UNION ALL SELECT email FROM filmoteka.users", ErrRelation},
+		{"CTE над базовой таблицей", "WITH t AS (SELECT email FROM filmoteka.users) SELECT * FROM t", ErrRelation},
+		{"скалярный подзапрос в списке", "SELECT (SELECT nickname FROM filmoteka.users LIMIT 1) FROM api.films", ErrRelation},
+		{"системная колонка ctid", "SELECT ctid FROM api.films", ErrColumn},
+		{"системная колонка xmin", "SELECT xmin FROM api.films", ErrColumn},
 		{"show", "SHOW search_path", ErrNotSelect},
 		{"set", "SET ROLE film_owner", ErrNotSelect},
 		{"пустая строка", "", ErrParse},
@@ -629,5 +653,60 @@ func TestEmptyCatalogRejected(t *testing.T) {
 	}
 	if _, err := New(testCatalog, DefaultFunctions, DefaultOperators, DefaultTypes, 0); err == nil {
 		t.Fatal("нулевой потолок строк должен быть ошибкой")
+	}
+}
+
+// Любой оператор, кроме SELECT, обязан получить отказ с именем узла: закрытый список
+// проверяется по дереву, поэтому незнакомая инструкция не может пройти молча.
+func TestStatementKindsAreRefused(t *testing.T) {
+	cases := []struct {
+		sql  string
+		kind error
+	}{
+		{"MERGE INTO api.films f USING api.reviews r ON f.film_id = r.film_id WHEN MATCHED THEN DELETE", ErrNotSelect},
+		{"CALL public.p()", ErrNotSelect},
+		{"CREATE INDEX i ON api.films (title)", ErrNotSelect},
+		{"VACUUM api.films", ErrNotSelect},
+		{"EXPLAIN SELECT 1", ErrNotSelect},
+		{"PREPARE p AS SELECT 1", ErrNotSelect},
+		{"DECLARE c CURSOR FOR SELECT 1", ErrNotSelect},
+		{"LISTEN channel", ErrNotSelect},
+		{"NOTIFY channel", ErrNotSelect},
+		{"CHECKPOINT", ErrNotSelect},
+		{"CLUSTER api.films", ErrNotSelect},
+		{"REINDEX TABLE api.films", ErrNotSelect},
+		{"COMMENT ON TABLE api.films IS 'x'", ErrNotSelect},
+		{"GRANT SELECT ON api.films TO PUBLIC", ErrNotSelect},
+		{"REFRESH MATERIALIZED VIEW api.films", ErrNotSelect},
+		{"IMPORT FOREIGN SCHEMA s FROM SERVER x INTO public", ErrNotSelect},
+		{"ALTER SYSTEM SET work_mem = '1GB'", ErrNotSelect},
+		{"BEGIN", ErrNotSelect},
+		{"SAVEPOINT s", ErrNotSelect},
+		{"CREATE SEQUENCE s", ErrNotSelect},
+		{"DROP TABLE api.films", ErrNotSelect},
+		{"SECURITY LABEL ON TABLE api.films IS 'x'", ErrNotSelect},
+		{"CREATE ROLE r", ErrNotSelect},
+		{"CREATE EXTENSION pg_trgm", ErrNotSelect},
+		{"CREATE TRIGGER tr AFTER INSERT ON api.films FOR EACH ROW EXECUTE FUNCTION public.f()", ErrNotSelect},
+		{"ALTER TABLE filmoteka.users DISABLE ROW LEVEL SECURITY", ErrNotSelect},
+		{"CREATE POLICY p ON api.films USING (true)", ErrNotSelect},
+		{"DROP OWNED BY llm_agent", ErrNotSelect},
+		{"SELECT title INTO t FROM api.films", ErrNode},
+	}
+	guard := newGuard(t)
+	for _, testCase := range cases {
+		t.Run(testCase.sql, func(t *testing.T) {
+			got, err := guard.Check(testCase.sql)
+			if err == nil {
+				t.Fatalf("ожидался отказ, получено %q", got)
+			}
+			if !errors.Is(err, testCase.kind) {
+				t.Fatalf("ожидался %v, получено %v", testCase.kind, err)
+			}
+			var guardError *Error
+			if !errors.As(err, &guardError) || guardError.Detail == "" {
+				t.Fatalf("у отказа нет причины для аудита: %v", err)
+			}
+		})
 	}
 }
