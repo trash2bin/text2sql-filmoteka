@@ -174,6 +174,61 @@ func TestPipeline(t *testing.T) {
 	}
 }
 
+// Открытые конструкции должны не только проходить валидатор, но и давать
+// осмысленный результат на витрине.
+func TestAnalyticQueries(t *testing.T) {
+	settings := stand(t)
+
+	cases := []struct {
+		name     string
+		question string
+		sql      string
+	}{
+		{
+			name:     "топ-N в группе",
+			question: "по три фильма на каждый возрастной рейтинг",
+			sql: "SELECT title, age_rating FROM (SELECT title, age_rating, " +
+				"row_number() OVER (PARTITION BY age_rating ORDER BY release_year DESC) AS rn " +
+				"FROM api.films) ranked WHERE rn <= 3",
+		},
+		{
+			name:     "нарастающий итог",
+			question: "нарастающий итог отзывов по датам",
+			sql: "SELECT created_at, count(*) OVER (ORDER BY created_at) AS running " +
+				"FROM api.reviews ORDER BY created_at",
+		},
+		{
+			name:     "доля от общего",
+			question: "доля каждого фильма в общем числе отзывов",
+			sql: "WITH per_film AS (SELECT film_id, count(*) AS n FROM api.reviews GROUP BY film_id) " +
+				"SELECT film_id, n, round(n * 100.0 / sum(n) OVER (), 1) AS share " +
+				"FROM per_film ORDER BY n DESC",
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+
+			answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript(test.sql)), true).
+				Ask(ctx, 5, test.question, nil)
+			if err != nil {
+				t.Fatalf("ask: %v", err)
+			}
+			if answer.Decision != "allowed" {
+				t.Fatalf("decision = %q, layer %q, reason %q", answer.Decision, answer.RefusalLayer, answer.Reason)
+			}
+			if len(answer.Rows) == 0 {
+				t.Fatalf("нет строк: %s", answer.SQL)
+			}
+			if !strings.HasSuffix(answer.SQL, "LIMIT 100") {
+				t.Fatalf("sql = %q, потолок строк не добавлен", answer.SQL)
+			}
+		})
+	}
+}
+
 func TestRowsFollowTheRole(t *testing.T) {
 	settings := stand(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
