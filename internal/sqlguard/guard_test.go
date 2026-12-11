@@ -372,6 +372,26 @@ func TestAllows(t *testing.T) {
 			sql:  "SELECT * FROM (VALUES (1, 2)) v(a, b)",
 			want: "SELECT * FROM (VALUES (1, 2)) v(a, b) LIMIT 100",
 		},
+		{
+			name: "at time zone",
+			sql:  "SELECT created_at AT TIME ZONE 'UTC' FROM api.reviews",
+			want: "SELECT created_at AT TIME ZONE 'UTC' FROM api.reviews LIMIT 100",
+		},
+		{
+			name: "similar to",
+			sql:  "SELECT title FROM api.films WHERE title SIMILAR TO 'A%'",
+			want: "SELECT title FROM api.films WHERE title SIMILAR TO 'A%' LIMIT 100",
+		},
+		{
+			name: "escape в like",
+			sql:  "SELECT title FROM api.films WHERE title LIKE 'A%' ESCAPE '\\'",
+			want: "SELECT title FROM api.films WHERE title LIKE pg_catalog.like_escape('A%', E'\\\\') LIMIT 100",
+		},
+		{
+			name: "псевдоним соединения по USING",
+			sql:  "SELECT j.film_id FROM api.reviews r JOIN api.films f USING (film_id) AS j",
+			want: "SELECT j.film_id FROM api.reviews r JOIN api.films f USING (film_id) AS j LIMIT 100",
+		},
 	}
 	guard := newGuard(t)
 	for _, testCase := range cases {
@@ -416,9 +436,6 @@ func TestRefuses(t *testing.T) {
 		{"FILTER у агрегата", "SELECT sum(score) FILTER (WHERE score > 5) FROM api.reviews", ErrNode},
 		{"tablesample", "SELECT * FROM api.films TABLESAMPLE SYSTEM (10)", ErrNode},
 		{"collate", "SELECT title FROM api.films ORDER BY title COLLATE \"C\"", ErrNode},
-		{"similar to", "SELECT title FROM api.films WHERE title SIMILAR TO 'A%'", ErrFunction},
-		{"at time zone", "SELECT created_at AT TIME ZONE 'UTC' FROM api.reviews", ErrFunction},
-		{"escape в like", "SELECT title FROM api.films WHERE title LIKE 'A%' ESCAPE '\\'", ErrFunction},
 		{"колонка CTE вне списка", "WITH t AS (SELECT film_id FROM api.films) SELECT title FROM t", ErrColumn},
 		{"имя CTE вне FROM не даёт колонку", "WITH t AS (SELECT film_id AS email FROM api.films) SELECT email FROM api.users", ErrColumn},
 		{"имя CTE вне FROM не даёт отношение", "WITH t AS (SELECT film_id FROM api.films) SELECT t.film_id FROM api.reviews", ErrColumn},
@@ -470,6 +487,11 @@ func TestRefuses(t *testing.T) {
 		{"приведение к oid-типу", "SELECT 'pg_shadow'::regclass", ErrType},
 		{"приведение к роли", "SELECT 'film_owner'::regrole", ErrType},
 		{"типизированный литерал с чужим типом", "SELECT '1 day'::pg_catalog.regtype", ErrType},
+		{"дубль имени в FROM", "SELECT f.title FROM api.films f, api.reviews f", ErrRelation},
+		{"дубль имени без псевдонима", "SELECT * FROM api.films, api.films", ErrRelation},
+		{"колонка не из USING", "SELECT j.title FROM api.reviews r JOIN api.films f USING (film_id) AS j", ErrColumn},
+		{"окно не объявлено", "SELECT row_number() OVER w FROM api.films", ErrNode},
+		{"окно ссылается на необъявленное", "SELECT row_number() OVER w FROM api.films WINDOW w AS (v ORDER BY title)", ErrNode},
 		{"show", "SHOW search_path", ErrNotSelect},
 		{"set", "SET ROLE film_owner", ErrNotSelect},
 		{"пустая строка", "", ErrParse},
@@ -554,10 +576,13 @@ func TestScopesAreSeparate(t *testing.T) {
 func TestNamePriority(t *testing.T) {
 	guard := newGuard(t)
 	allowed := []string{
-		"WITH t AS (SELECT title FROM api.films) SELECT t.nickname FROM t JOIN api.users t ON true",
+		// CTE заслоняет отношение: films без схемы разрешается как CTE
 		"WITH films AS (SELECT title FROM api.collections) SELECT title FROM films",
+		// вложенный WITH заслоняет CTE внешнего блока
 		"WITH outer1 AS (SELECT film_id FROM api.films) " +
 			"SELECT * FROM (WITH outer1 AS (SELECT title FROM api.films) SELECT title FROM outer1) x",
+		// псевдоним внутреннего блока заслоняет CTE внешнего: nickname есть только у api.users
+		"WITH t AS (SELECT film_id FROM api.films) SELECT (SELECT t.nickname FROM api.users t) FROM api.films",
 	}
 	for _, sql := range allowed {
 		if _, err := guard.Check(sql); err != nil {
@@ -565,10 +590,10 @@ func TestNamePriority(t *testing.T) {
 		}
 	}
 	refused := []string{
-		// псевдоним api.users t заслоняет CTE с тем же именем: колонки title в нём нет
-		"WITH t AS (SELECT title FROM api.films) SELECT t.title FROM t JOIN api.users t ON true",
 		// CTE films заслоняет отношение: release_year в нём нет
 		"WITH films AS (SELECT title FROM api.collections) SELECT release_year FROM films",
+		// псевдоним внутреннего блока заслоняет CTE: title есть только у CTE
+		"WITH t AS (SELECT title FROM api.films) SELECT (SELECT t.title FROM api.users t) FROM api.films",
 	}
 	for _, sql := range refused {
 		if got, err := guard.Check(sql); err == nil {

@@ -14,6 +14,8 @@ var DefaultFunctions = []string{
 	"coalesce", "nullif", "greatest", "least",
 	"lower", "upper", "length", "char_length", "trim", "btrim",
 	"date_trunc", "date_part", "extract", "to_char",
+	// парсер переписывает в эти вызовы AT TIME ZONE, LIKE ... ESCAPE и SIMILAR TO
+	"timezone", "like_escape", "similar_to_escape",
 	"current_user_id",
 	"generate_series",
 	"row_number", "rank", "dense_rank", "percent_rank", "cume_dist", "ntile",

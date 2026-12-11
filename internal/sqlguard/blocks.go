@@ -125,8 +125,7 @@ func (g *Guard) collectFrom(node *pg_query.Node, outer scope, relations map[stri
 		if len(rangeVar.Alias.GetColnames()) > 0 {
 			columns = toSet(aliasNames(rangeVar.Alias.Colnames))
 		}
-		relations[key] = columns
-		return nil
+		return addRelation(relations, key, columns)
 	case node.GetRangeSubselect() != nil:
 		subselect := node.GetRangeSubselect()
 		if subselect.Lateral {
@@ -143,14 +142,32 @@ func (g *Guard) collectFrom(node *pg_query.Node, outer scope, relations map[stri
 		if len(subselect.Alias.GetColnames()) > 0 {
 			columns = aliasNames(subselect.Alias.Colnames)
 		}
-		relations[subselect.Alias.GetAliasname()] = toSet(columns)
-		return nil
+		return addRelation(relations, subselect.Alias.GetAliasname(), toSet(columns))
 	case node.GetJoinExpr() != nil:
 		join := node.GetJoinExpr()
 		if err := g.collectFrom(join.Larg, outer, relations); err != nil {
 			return err
 		}
-		return g.collectFrom(join.Rarg, outer, relations)
+		if err := g.collectFrom(join.Rarg, outer, relations); err != nil {
+			return err
+		}
+		// Псевдоним соединения по USING открывает только соединённые колонки, а
+		// не все колонки сторон.
+		alias := join.JoinUsingAlias.GetAliasname()
+		if alias == "" {
+			return nil
+		}
+		if len(join.UsingClause) == 0 {
+			return &Error{Kind: ErrNode, Detail: "using alias without columns"}
+		}
+		columns := make([]string, 0, len(join.UsingClause))
+		for _, item := range join.UsingClause {
+			if item.GetString_() == nil {
+				return &Error{Kind: ErrNode, Detail: "using column is not a string"}
+			}
+			columns = append(columns, item.GetString_().Sval)
+		}
+		return addRelation(relations, alias, toSet(columns))
 	case node.GetRangeFunction() != nil:
 		rangeFunction := node.GetRangeFunction()
 		if rangeFunction.Lateral {
@@ -177,11 +194,24 @@ func (g *Guard) collectFrom(node *pg_query.Node, outer scope, relations map[stri
 		if len(rangeFunction.Alias.GetColnames()) > 0 {
 			columns = aliasNames(rangeFunction.Alias.Colnames)
 		}
-		relations[key] = toSet(columns)
-		return nil
+		return addRelation(relations, key, toSet(columns))
 	default:
 		return &Error{Kind: ErrNode, Detail: nodeName(node)}
 	}
+}
+
+// Имя в области FROM обязано быть уникальным: иначе второе отношение молча
+// затирает первое и проверка колонок идёт не по тому представлению.
+func addRelation(relations map[string]map[string]bool, name string, columns map[string]bool) error {
+	if name == "" {
+		relations[name] = columns
+		return nil
+	}
+	if _, exists := relations[name]; exists {
+		return &Error{Kind: ErrRelation, Detail: name + " is specified more than once"}
+	}
+	relations[name] = columns
+	return nil
 }
 
 // Имя отношения без схемы разрешается только как CTE: отношение обязано быть
@@ -209,6 +239,10 @@ func (g *Guard) resolveRangeVar(rangeVar *pg_query.RangeVar, outer scope) (map[s
 // Проверяет узлы одного блока. Обход останавливается на вложенном блоке: у того
 // своя область видимости и свой проход.
 func (g *Guard) checkBlockNodes(stmt *pg_query.SelectStmt, block scope) error {
+	windows, err := declaredWindows(stmt)
+	if err != nil {
+		return err
+	}
 	return walkBlock(stmt.ProtoReflect(), func(node *pg_query.Node) error {
 		name := nodeName(node)
 		if !allowedNodes[name] {
@@ -218,6 +252,9 @@ func (g *Guard) checkBlockNodes(stmt *pg_query.SelectStmt, block scope) error {
 		case node.GetColumnRef() != nil:
 			return resolveColumn(node.GetColumnRef(), block)
 		case node.GetFuncCall() != nil:
+			if err := checkWindowName(node.GetFuncCall().Over, windows); err != nil {
+				return err
+			}
 			return g.resolveFunction(node.GetFuncCall())
 		case node.GetAExpr() != nil:
 			return g.resolveOperator(node.GetAExpr())
@@ -234,6 +271,43 @@ func (g *Guard) checkBlockNodes(stmt *pg_query.SelectStmt, block scope) error {
 		}
 		return nil
 	})
+}
+
+// Окно по имени ссылается на клаузу WINDOW того же блока, поэтому сначала
+// собираются объявленные имена: WINDOW w AS (...), v AS (w) законен.
+func declaredWindows(stmt *pg_query.SelectStmt) (map[string]bool, error) {
+	names := map[string]bool{}
+	definitions := make([]*pg_query.WindowDef, 0, len(stmt.WindowClause))
+	for _, item := range stmt.WindowClause {
+		definition := item.GetWindowDef()
+		if definition == nil {
+			return nil, &Error{Kind: ErrNode, Detail: "window is not a definition"}
+		}
+		if definition.Name == "" {
+			return nil, &Error{Kind: ErrNode, Detail: "window has no name"}
+		}
+		if names[definition.Name] {
+			return nil, &Error{Kind: ErrNode, Detail: "window is declared twice: " + definition.Name}
+		}
+		names[definition.Name] = true
+		definitions = append(definitions, definition)
+	}
+	for _, definition := range definitions {
+		if definition.Refname != "" && !names[definition.Refname] {
+			return nil, &Error{Kind: ErrNode, Detail: "window is not declared: " + definition.Refname}
+		}
+	}
+	return names, nil
+}
+
+func checkWindowName(over *pg_query.WindowDef, windows map[string]bool) error {
+	if over == nil || over.Name == "" {
+		return nil
+	}
+	if !windows[over.Name] {
+		return &Error{Kind: ErrNode, Detail: "window is not declared: " + over.Name}
+	}
+	return nil
 }
 
 // Подзапрос в условии видит кадры своего блока: так работает корреляция.
