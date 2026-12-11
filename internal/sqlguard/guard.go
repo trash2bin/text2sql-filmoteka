@@ -1,5 +1,6 @@
 // Пакет sqlguard проверяет SQL от модели и возвращает каноническую форму для
-// исполнения; проверки разложены по файлам shape, nodes, scope, functions, limit.
+// исполнения; проверки разложены по файлам blocks, shape, nodes, scope, functions,
+// limit.
 package sqlguard
 
 import (
@@ -75,17 +76,10 @@ func (g *Guard) Check(raw string) (string, error) {
 	if selectStmt == nil {
 		return "", &Error{Kind: ErrNotSelect, Detail: nodeName(statement)}
 	}
-	if err := checkShape(selectStmt); err != nil {
-		return "", err
-	}
-	scope, err := g.collectScope(tree)
-	if err != nil {
-		return "", err
-	}
 	if err := g.checkTypes(tree); err != nil {
 		return "", err
 	}
-	if err := g.checkNodes(tree, scope); err != nil {
+	if _, err := g.analyzeBlock(selectStmt, scope{}); err != nil {
 		return "", err
 	}
 	selectStmt.LimitCount = g.limitNode(selectStmt.LimitCount)

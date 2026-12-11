@@ -1,0 +1,377 @@
+package sqlguard
+
+import (
+	"sort"
+	"strings"
+
+	pg_query "github.com/pganalyze/pg_query_go/v6"
+)
+
+// Подсказка у отказа: без неё модель повторяет тот же рекурсивный запрос.
+const recursiveHint = "recursive CTE is not allowed; use generate_series(a, b) with literal bounds"
+
+// Разбирает блок запроса: собирает область видимости, проверяет узлы блока и
+// возвращает имена колонок, которые блок отдаёт наружу.
+func (g *Guard) analyzeBlock(stmt *pg_query.SelectStmt, outer scope) ([]string, error) {
+	if stmt == nil {
+		return nil, &Error{Kind: ErrNotSelect, Detail: "block is not SELECT"}
+	}
+	if err := checkBlockShape(stmt); err != nil {
+		return nil, err
+	}
+	with, err := g.analyzeWith(stmt.WithClause, outer)
+	if err != nil {
+		return nil, err
+	}
+	visible := outer.push(frame{relations: with, fromWith: true})
+	if stmt.Op != pg_query.SetOperation_SETOP_NONE {
+		return g.analyzeSetOperation(stmt, visible)
+	}
+	from, err := g.analyzeFrom(stmt.FromClause, visible)
+	if err != nil {
+		return nil, err
+	}
+	block := visible.push(frame{relations: from, aliases: outputAliases(stmt)})
+	if err := g.checkBlockNodes(stmt, block); err != nil {
+		return nil, err
+	}
+	return outputNames(stmt, block), nil
+}
+
+// Ветви объединения не видят друг друга, а ORDER BY видит только имена колонок
+// результата, которые PostgreSQL берёт из первой ветви.
+func (g *Guard) analyzeSetOperation(stmt *pg_query.SelectStmt, visible scope) ([]string, error) {
+	left, err := g.analyzeBlock(stmt.Larg, visible)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := g.analyzeBlock(stmt.Rarg, visible); err != nil {
+		return nil, err
+	}
+	block := visible.push(frame{aliases: toSet(left)})
+	if err := g.checkBlockNodes(stmt, block); err != nil {
+		return nil, err
+	}
+	return left, nil
+}
+
+// Тело CTE видит предыдущие CTE того же WITH и не видит себя, поэтому имя CTE
+// добавляется в область только после разбора тела.
+func (g *Guard) analyzeWith(clause *pg_query.WithClause, outer scope) (map[string]map[string]bool, error) {
+	visible := map[string]map[string]bool{}
+	if clause == nil {
+		return visible, nil
+	}
+	if clause.Recursive {
+		return nil, &Error{Kind: ErrNode, Detail: recursiveHint}
+	}
+	for _, item := range clause.Ctes {
+		cte := item.GetCommonTableExpr()
+		if cte == nil {
+			return nil, &Error{Kind: ErrNode, Detail: "with entry is not a CTE"}
+		}
+		if cte.SearchClause != nil {
+			return nil, &Error{Kind: ErrNode, Detail: recursiveHint + ": SEARCH"}
+		}
+		if cte.CycleClause != nil {
+			return nil, &Error{Kind: ErrNode, Detail: recursiveHint + ": CYCLE"}
+		}
+		body := cte.Ctequery.GetSelectStmt()
+		if body == nil {
+			return nil, &Error{Kind: ErrNode, Detail: "CTE body is not SELECT: " + nodeName(cte.Ctequery)}
+		}
+		columns, err := g.analyzeBlock(body, outer.push(frame{relations: visible, fromWith: true}))
+		if err != nil {
+			return nil, err
+		}
+		if len(cte.Aliascolnames) > 0 {
+			// PostgreSQL переименовывает только перечисленные колонки, остальные
+			// сохраняют имя из списка выборки.
+			names := aliasNames(cte.Aliascolnames)
+			if len(names) < len(columns) {
+				names = append(names, columns[len(names):]...)
+			}
+			columns = names
+		}
+		visible[cte.Ctename] = toSet(columns)
+	}
+	return visible, nil
+}
+
+// Собирает отношения блока. Подзапрос в FROM разбирается без кадра своего блока:
+// LATERAL закрыт, поэтому корреляции там быть не может.
+func (g *Guard) analyzeFrom(items []*pg_query.Node, outer scope) (map[string]map[string]bool, error) {
+	relations := map[string]map[string]bool{}
+	for _, item := range items {
+		if err := g.collectFrom(item, outer, relations); err != nil {
+			return nil, err
+		}
+	}
+	return relations, nil
+}
+
+func (g *Guard) collectFrom(node *pg_query.Node, outer scope, relations map[string]map[string]bool) error {
+	switch {
+	case node.GetRangeVar() != nil:
+		rangeVar := node.GetRangeVar()
+		columns, err := g.resolveRangeVar(rangeVar, outer)
+		if err != nil {
+			return err
+		}
+		key := rangeVar.Relname
+		if rangeVar.Alias.GetAliasname() != "" {
+			key = rangeVar.Alias.Aliasname
+		}
+		if len(rangeVar.Alias.GetColnames()) > 0 {
+			columns = toSet(aliasNames(rangeVar.Alias.Colnames))
+		}
+		relations[key] = columns
+		return nil
+	case node.GetRangeSubselect() != nil:
+		subselect := node.GetRangeSubselect()
+		if subselect.Lateral {
+			return &Error{Kind: ErrNode, Detail: "LATERAL"}
+		}
+		body := subselect.Subquery.GetSelectStmt()
+		if body == nil {
+			return &Error{Kind: ErrNode, Detail: "subquery in FROM is not SELECT: " + nodeName(subselect.Subquery)}
+		}
+		columns, err := g.analyzeBlock(body, outer)
+		if err != nil {
+			return err
+		}
+		if len(subselect.Alias.GetColnames()) > 0 {
+			columns = aliasNames(subselect.Alias.Colnames)
+		}
+		relations[subselect.Alias.GetAliasname()] = toSet(columns)
+		return nil
+	case node.GetJoinExpr() != nil:
+		join := node.GetJoinExpr()
+		if err := g.collectFrom(join.Larg, outer, relations); err != nil {
+			return err
+		}
+		return g.collectFrom(join.Rarg, outer, relations)
+	case node.GetRangeFunction() != nil:
+		rangeFunction := node.GetRangeFunction()
+		if rangeFunction.Lateral {
+			return &Error{Kind: ErrNode, Detail: "LATERAL"}
+		}
+		columns := make([]string, 0, len(rangeFunction.Functions))
+		for _, function := range rangeFunction.Functions {
+			columns = append(columns, functionColumn(function))
+		}
+		if len(rangeFunction.Coldeflist) > 0 {
+			columns = columns[:0]
+			for _, item := range rangeFunction.Coldeflist {
+				column := item.GetColumnDef()
+				if column == nil {
+					return &Error{Kind: ErrNode, Detail: "column definition is not a column"}
+				}
+				columns = append(columns, column.Colname)
+			}
+		}
+		if rangeFunction.Ordinality {
+			columns = append(columns, "ordinality")
+		}
+		key := rangeFunction.Alias.GetAliasname()
+		if len(rangeFunction.Alias.GetColnames()) > 0 {
+			columns = aliasNames(rangeFunction.Alias.Colnames)
+		}
+		relations[key] = toSet(columns)
+		return nil
+	default:
+		return &Error{Kind: ErrNode, Detail: nodeName(node)}
+	}
+}
+
+// Имя отношения без схемы разрешается только как CTE: отношение обязано быть
+// квалифицировано, иначе search_path решает, что читать.
+func (g *Guard) resolveRangeVar(rangeVar *pg_query.RangeVar, outer scope) (map[string]bool, error) {
+	if rangeVar.Catalogname != "" {
+		return nil, &Error{Kind: ErrRelation, Detail: rangeVar.Catalogname}
+	}
+	if rangeVar.Schemaname == "" {
+		if columns, ok := outer.cte(rangeVar.Relname); ok {
+			return columns, nil
+		}
+		return nil, &Error{Kind: ErrRelation, Detail: rangeVar.Relname}
+	}
+	if rangeVar.Schemaname != "api" {
+		return nil, &Error{Kind: ErrRelation, Detail: rangeVar.Schemaname + "." + rangeVar.Relname}
+	}
+	found, ok := g.relations["api."+rangeVar.Relname]
+	if !ok {
+		return nil, &Error{Kind: ErrRelation, Detail: "api." + rangeVar.Relname}
+	}
+	return found, nil
+}
+
+// Проверяет узлы одного блока. Обход останавливается на вложенном блоке: у того
+// своя область видимости и свой проход.
+func (g *Guard) checkBlockNodes(stmt *pg_query.SelectStmt, block scope) error {
+	return walkBlock(stmt.ProtoReflect(), func(node *pg_query.Node) error {
+		name := nodeName(node)
+		if !allowedNodes[name] {
+			return &Error{Kind: ErrNode, Detail: name}
+		}
+		switch {
+		case node.GetColumnRef() != nil:
+			return resolveColumn(node.GetColumnRef(), block)
+		case node.GetFuncCall() != nil:
+			return g.resolveFunction(node.GetFuncCall())
+		case node.GetAExpr() != nil:
+			return g.resolveOperator(node.GetAExpr())
+		case node.GetSubLink() != nil:
+			return g.analyzeSubLink(node.GetSubLink(), block)
+		case node.GetRangeSubselect() != nil:
+			if node.GetRangeSubselect().Lateral {
+				return &Error{Kind: ErrNode, Detail: "LATERAL"}
+			}
+		case node.GetRangeFunction() != nil:
+			if node.GetRangeFunction().Lateral {
+				return &Error{Kind: ErrNode, Detail: "LATERAL"}
+			}
+		}
+		return nil
+	})
+}
+
+// Подзапрос в условии видит кадры своего блока: так работает корреляция.
+func (g *Guard) analyzeSubLink(link *pg_query.SubLink, block scope) error {
+	body := link.Subselect.GetSelectStmt()
+	if body == nil {
+		return &Error{Kind: ErrNode, Detail: "subquery is not SELECT: " + nodeName(link.Subselect)}
+	}
+	_, err := g.analyzeBlock(body, block)
+	return err
+}
+
+func outputAliases(stmt *pg_query.SelectStmt) map[string]bool {
+	aliases := map[string]bool{}
+	for _, item := range stmt.TargetList {
+		if target := item.GetResTarget(); target != nil && target.Name != "" {
+			aliases[target.Name] = true
+		}
+	}
+	return aliases
+}
+
+// Имена колонок результата: по ним разрешаются ссылки на CTE и на подзапрос в
+// FROM. У выражения без псевдонима PostgreSQL берёт имя функции, иначе `?column?`,
+// а такая колонка отклоняется.
+func outputNames(stmt *pg_query.SelectStmt, block scope) []string {
+	names := make([]string, 0, len(stmt.TargetList))
+	for _, item := range stmt.TargetList {
+		target := item.GetResTarget()
+		if target == nil {
+			continue
+		}
+		if target.Name != "" {
+			names = append(names, target.Name)
+			continue
+		}
+		names = append(names, expressionNames(target.Val, block)...)
+	}
+	return names
+}
+
+func expressionNames(value *pg_query.Node, block scope) []string {
+	switch {
+	case value == nil:
+		return nil
+	case value.GetColumnRef() != nil:
+		ref := value.GetColumnRef()
+		if qualifier, star := starQualifier(ref); star {
+			return starColumns(qualifier, block)
+		}
+		if name := lastField(ref); name != "" {
+			return []string{name}
+		}
+	case value.GetFuncCall() != nil:
+		if name := lastFunctionName(value.GetFuncCall()); name != "" {
+			return []string{name}
+		}
+	case value.GetTypeCast() != nil:
+		return expressionNames(value.GetTypeCast().Arg, block)
+	}
+	return []string{"?column?"}
+}
+
+func starQualifier(ref *pg_query.ColumnRef) ([]string, bool) {
+	parts := make([]string, 0, len(ref.Fields))
+	for _, field := range ref.Fields {
+		if star := field.GetAStar(); star != nil {
+			return parts, true
+		}
+		if name := field.GetString_(); name != nil {
+			parts = append(parts, name.Sval)
+		}
+	}
+	return nil, false
+}
+
+func starColumns(qualifier []string, block scope) []string {
+	switch len(qualifier) {
+	case 0:
+		return sortedColumns(block.visibleColumns())
+	case 1:
+		if columns, ok := block.relation(qualifier[0]); ok {
+			return sortedColumns(columns)
+		}
+	case 2:
+		if columns, ok := block.relation(qualifier[1]); ok && qualifier[0] == "api" {
+			return sortedColumns(columns)
+		}
+	}
+	return nil
+}
+
+func lastField(ref *pg_query.ColumnRef) string {
+	if len(ref.Fields) == 0 {
+		return ""
+	}
+	return ref.Fields[len(ref.Fields)-1].GetString_().GetSval()
+}
+
+func lastFunctionName(call *pg_query.FuncCall) string {
+	if len(call.Funcname) == 0 {
+		return ""
+	}
+	return strings.ToLower(call.Funcname[len(call.Funcname)-1].GetString_().GetSval())
+}
+
+func functionColumn(function *pg_query.Node) string {
+	var name string
+	_ = walk(function.ProtoReflect(), func(node *pg_query.Node) error {
+		if call := node.GetFuncCall(); call != nil {
+			name = lastFunctionName(call)
+		}
+		return nil
+	})
+	return name
+}
+
+func aliasNames(nodes []*pg_query.Node) []string {
+	names := make([]string, 0, len(nodes))
+	for _, node := range nodes {
+		names = append(names, node.GetString_().GetSval())
+	}
+	return names
+}
+
+func toSet(names []string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}
+
+func sortedColumns(columns map[string]bool) []string {
+	names := make([]string, 0, len(columns))
+	for name := range columns {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}

@@ -35,6 +35,11 @@ var allowedNodes = map[string]bool{
 	"join_expr":         true,
 	"alias":             true,
 	"a_array_expr":      true,
+	"range_subselect":   true,
+	"range_function":    true,
+	"sub_link":          true,
+	"window_def":        true,
+	"common_table_expr": true,
 }
 
 func nodeName(node *pg_query.Node) string {
@@ -51,6 +56,52 @@ func nodeName(node *pg_query.Node) string {
 		return ""
 	}
 	return string(field.Name())
+}
+
+// Обходит один блок запроса и останавливается на вложенном: у того своя область
+// видимости, поэтому вложенные блоки разбираются отдельным проходом.
+func walkBlock(message protoreflect.Message, visit func(*pg_query.Node) error) error {
+	return walkFields(message, visit, true)
+}
+
+func walkFields(message protoreflect.Message, visit func(*pg_query.Node) error, root bool) error {
+	// Ветви объединения это отдельные SelectStmt, а не узлы: их разбирает свой
+	// проход со своей областью видимости.
+	if !root {
+		if _, ok := message.Interface().(*pg_query.SelectStmt); ok {
+			return nil
+		}
+	}
+	if node, ok := message.Interface().(*pg_query.Node); ok {
+		if node.GetSelectStmt() != nil {
+			return visit(node)
+		}
+		// Пустой узел это заглушка парсера (например у DISTINCT без ON): полей у
+		// него нет, проверять нечего.
+		if nodeName(node) != "" {
+			if err := visit(node); err != nil {
+				return err
+			}
+		}
+	}
+	var failure error
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		if field.Kind() != protoreflect.MessageKind {
+			return true
+		}
+		if field.IsList() {
+			list := value.List()
+			for index := 0; index < list.Len(); index++ {
+				if failure = walkFields(list.Get(index).Message(), visit, false); failure != nil {
+					return false
+				}
+			}
+			return true
+		}
+		failure = walkFields(value.Message(), visit, false)
+		return failure == nil
+	})
+	return failure
 }
 
 // Обходит всё дерево через рефлексию протобафа: так ни один узел не проскочит

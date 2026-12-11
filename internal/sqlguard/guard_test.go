@@ -46,7 +46,149 @@ func TestAllows(t *testing.T) {
 		{
 			name: "выражение в limit заменяется потолком",
 			sql:  "SELECT title FROM api.films LIMIT (SELECT 5)",
-			want: "",
+			want: "SELECT title FROM api.films LIMIT 100",
+		},
+		{
+			name: "DISTINCT без ON",
+			sql:  "SELECT DISTINCT age_rating FROM api.films",
+			want: "SELECT DISTINCT age_rating FROM api.films LIMIT 100",
+		},
+		{
+			name: "CTE по списку колонок",
+			sql:  "WITH t AS (SELECT film_id, title FROM api.films) SELECT title FROM t",
+			want: "WITH t AS (SELECT film_id, title FROM api.films) SELECT title FROM t LIMIT 100",
+		},
+		{
+			name: "CTE со звёздочкой и агрегатом",
+			sql:  "WITH t AS (SELECT count(*) FROM api.films) SELECT * FROM t",
+			want: "WITH t AS (SELECT count(*) FROM api.films) SELECT * FROM t LIMIT 100",
+		},
+		{
+			name: "два CTE по цепочке",
+			sql:  "WITH a AS (SELECT film_id FROM api.films), b AS (SELECT film_id FROM a) SELECT film_id FROM b",
+			want: "WITH a AS (SELECT film_id FROM api.films), b AS (SELECT film_id FROM a) SELECT film_id FROM b LIMIT 100",
+		},
+		{
+			name: "CTE с переименованием колонок",
+			sql:  "WITH t (id) AS (SELECT film_id FROM api.films) SELECT id FROM t",
+			want: "WITH t(id) AS (SELECT film_id FROM api.films) SELECT id FROM t LIMIT 100",
+		},
+		{
+			name: "CTE переименовывает только перечисленные колонки",
+			sql:  "WITH t(a) AS (SELECT film_id, title FROM api.films) SELECT a, title FROM t",
+			want: "WITH t(a) AS (SELECT film_id, title FROM api.films) SELECT a, title FROM t LIMIT 100",
+		},
+		{
+			name: "звёздочка в CTE отдаёт колонки отношения",
+			sql:  "WITH t AS (SELECT * FROM api.films) SELECT title FROM t",
+			want: "WITH t AS (SELECT * FROM api.films) SELECT title FROM t LIMIT 100",
+		},
+		{
+			name: "выражение без псевдонима даёт колонку с именем заглушки",
+			sql:  "WITH t AS (SELECT count(*) + 1 FROM api.films) SELECT \"?column?\" FROM t",
+			want: "WITH t AS (SELECT count(*) + 1 FROM api.films) SELECT \"?column?\" FROM t LIMIT 100",
+		},
+		{
+			name: "звёздочка по соединению с USING",
+			sql:  "WITH t AS (SELECT * FROM api.films f JOIN api.reviews r USING (film_id)) SELECT film_id, score FROM t",
+			want: "WITH t AS (SELECT * FROM api.films f JOIN api.reviews r USING (film_id)) SELECT film_id, score FROM t LIMIT 100",
+		},
+		{
+			name: "вложенный WITH видит предыдущий CTE",
+			sql:  "WITH a AS (SELECT 1 AS x), b AS (WITH c AS (SELECT x FROM a) SELECT x FROM c) SELECT x FROM b",
+			want: "WITH a AS (SELECT 1 AS x), b AS (WITH c AS (SELECT x FROM a) SELECT x FROM c) SELECT x FROM b LIMIT 100",
+		},
+		{
+			name: "CTE в FROM внутреннего блока",
+			sql:  "WITH t AS (SELECT film_id FROM api.films) SELECT * FROM api.reviews r WHERE EXISTS (SELECT 1 FROM t WHERE t.film_id = r.film_id)",
+			want: "WITH t AS (SELECT film_id FROM api.films) SELECT * FROM api.reviews r WHERE EXISTS (SELECT 1 FROM t WHERE t.film_id = r.film_id) LIMIT 100",
+		},
+		{
+			name: "оконная функция по группе",
+			sql:  "SELECT title, row_number() OVER (PARTITION BY age_rating ORDER BY title) FROM api.films",
+			want: "SELECT title, row_number() OVER (PARTITION BY age_rating ORDER BY title) FROM api.films LIMIT 100",
+		},
+		{
+			name: "топ-N в группе",
+			sql: "SELECT title FROM (SELECT title, row_number() OVER (PARTITION BY age_rating " +
+				"ORDER BY release_year DESC) AS rn FROM api.films) x WHERE rn <= 3",
+			want: "SELECT title FROM (SELECT title, row_number() OVER (PARTITION BY age_rating " +
+				"ORDER BY release_year DESC) AS rn FROM api.films) x WHERE rn <= 3 LIMIT 100",
+		},
+		{
+			name: "именованное окно",
+			sql:  "SELECT sum(score) OVER w FROM api.reviews WINDOW w AS (PARTITION BY user_id)",
+			want: "SELECT sum(score) OVER w FROM api.reviews WINDOW w AS (PARTITION BY user_id) LIMIT 100",
+		},
+		{
+			name: "EXISTS с корреляцией",
+			sql:  "SELECT title FROM api.films f WHERE EXISTS (SELECT 1 FROM api.reviews r WHERE r.film_id = f.film_id)",
+			want: "SELECT title FROM api.films f WHERE EXISTS (SELECT 1 FROM api.reviews r WHERE r.film_id = f.film_id) LIMIT 100",
+		},
+		{
+			name: "IN с подзапросом",
+			sql:  "SELECT title FROM api.films WHERE film_id IN (SELECT film_id FROM api.reviews)",
+			want: "SELECT title FROM api.films WHERE film_id IN (SELECT film_id FROM api.reviews) LIMIT 100",
+		},
+		{
+			name: "подзапрос в FROM",
+			sql:  "SELECT * FROM (SELECT title FROM api.films) x",
+			want: "SELECT * FROM (SELECT title FROM api.films) x LIMIT 100",
+		},
+		{
+			name: "скалярный подзапрос в списке",
+			sql:  "SELECT (SELECT max(score) FROM api.reviews) AS best FROM api.films",
+			want: "SELECT (SELECT max(score) FROM api.reviews) AS best FROM api.films LIMIT 100",
+		},
+		{
+			name: "объединение",
+			sql:  "SELECT title FROM api.films UNION SELECT nickname FROM api.users",
+			want: "SELECT title FROM api.films UNION SELECT nickname FROM api.users LIMIT 100",
+		},
+		{
+			name: "пересечение и разность",
+			sql:  "SELECT title FROM api.films INTERSECT SELECT nickname FROM api.users",
+			want: "SELECT title FROM api.films INTERSECT SELECT nickname FROM api.users LIMIT 100",
+		},
+		{
+			name: "потолок на объединении, а не на ветви",
+			sql:  "SELECT title FROM api.films UNION ALL SELECT nickname FROM api.users LIMIT 5",
+			want: "SELECT title FROM api.films UNION ALL SELECT nickname FROM api.users LIMIT 5",
+		},
+		{
+			name: "ряд значений с литеральными границами",
+			sql:  "SELECT y.year FROM generate_series(2010, 2024) AS y(year)",
+			want: "SELECT y.year FROM generate_series(2010, 2024) y(year) LIMIT 100",
+		},
+		{
+			name: "ряд на самом потолке",
+			sql:  "SELECT * FROM generate_series(1, 100) AS g",
+			want: "SELECT * FROM generate_series(1, 100) g LIMIT 100",
+		},
+		{
+			name: "ряд с отрицательной границей",
+			sql:  "SELECT * FROM generate_series(-5, 5) AS g",
+			want: "SELECT * FROM generate_series(-5, 5) g LIMIT 100",
+		},
+		{
+			name: "ряд с литеральным шагом",
+			sql:  "SELECT * FROM generate_series(1, 5, 2) AS g",
+			want: "SELECT * FROM generate_series(1, 5, 2) g LIMIT 100",
+		},
+		{
+			name: "номер строки ряда",
+			sql:  "SELECT ordinality FROM generate_series(1, 3) WITH ORDINALITY AS g",
+			want: "SELECT ordinality FROM generate_series(1, 3) WITH ORDINALITY g LIMIT 100",
+		},
+		{
+			name: "несколько функций в ROWS FROM",
+			sql:  "SELECT * FROM ROWS FROM (generate_series(1, 3), generate_series(1, 3)) AS g(a, b)",
+			want: "SELECT * FROM ROWS FROM (generate_series(1, 3) , generate_series(1, 3) ) g(a, b) LIMIT 100",
+		},
+		{
+			name: "ряд в списке выборки",
+			sql:  "SELECT generate_series(1, 5)",
+			want: "SELECT generate_series(1, 5) LIMIT 100",
 		},
 		{
 			name: "звёздочка",
@@ -94,6 +236,68 @@ func TestAllows(t *testing.T) {
 			want: "SELECT title FROM api.collections WHERE is_public OR user_id = api.current_user_id() LIMIT 100",
 		},
 		{
+			name: "рамка окна",
+			sql: "SELECT sum(score) OVER (PARTITION BY user_id ORDER BY created_at " +
+				"ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM api.reviews",
+			want: "SELECT sum(score) OVER (PARTITION BY user_id ORDER BY created_at " +
+				"ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM api.reviews LIMIT 100",
+		},
+		{
+			name: "именованное окно с добавленной сортировкой",
+			sql:  "SELECT row_number() OVER (w ORDER BY title) FROM api.films WINDOW w AS (PARTITION BY age_rating)",
+			want: "SELECT row_number() OVER (w ORDER BY title) FROM api.films WINDOW w AS (PARTITION BY age_rating) LIMIT 100",
+		},
+		{
+			name: "сортировка объединения по номеру",
+			sql:  "SELECT title FROM api.films UNION SELECT nickname FROM api.users ORDER BY 1",
+			want: "SELECT title FROM api.films UNION SELECT nickname FROM api.users ORDER BY 1 LIMIT 100",
+		},
+		{
+			name: "сортировка объединения по псевдониму первой ветви",
+			sql:  "SELECT title AS x FROM api.films UNION SELECT nickname FROM api.users ORDER BY x",
+			want: "SELECT title AS x FROM api.films UNION SELECT nickname FROM api.users ORDER BY x LIMIT 100",
+		},
+		{
+			name: "объединение внутри IN",
+			sql:  "SELECT * FROM api.films WHERE release_year IN (SELECT release_year FROM api.films UNION SELECT film_id FROM api.reviews)",
+			want: "SELECT * FROM api.films WHERE release_year IN (SELECT release_year FROM api.films UNION SELECT film_id FROM api.reviews) LIMIT 100",
+		},
+		{
+			name: "потолок корня не трогает LIMIT в теле CTE",
+			sql:  "WITH t AS (SELECT title FROM api.films LIMIT 5) SELECT * FROM t",
+			want: "WITH t AS (SELECT title FROM api.films LIMIT 5) SELECT * FROM t LIMIT 100",
+		},
+		{
+			name: "LIMIT ALL заменяется потолком",
+			sql:  "SELECT title FROM api.films LIMIT ALL",
+			want: "SELECT title FROM api.films LIMIT 100",
+		},
+		{
+			name: "FETCH FIRST нормализуется в LIMIT",
+			sql:  "SELECT title FROM api.films FETCH FIRST 5 ROWS ONLY",
+			want: "SELECT title FROM api.films LIMIT 5",
+		},
+		{
+			name: "WITH TIES теряется в канонической форме",
+			sql:  "SELECT title FROM api.films ORDER BY title FETCH FIRST 5 ROWS WITH TIES",
+			want: "SELECT title FROM api.films ORDER BY title LIMIT 5",
+		},
+		{
+			name: "CTE с MATERIALIZED",
+			sql:  "WITH t AS MATERIALIZED (SELECT film_id FROM api.films) SELECT * FROM t",
+			want: "WITH t AS MATERIALIZED (SELECT film_id FROM api.films) SELECT * FROM t LIMIT 100",
+		},
+		{
+			name: "CTE с NOT MATERIALIZED",
+			sql:  "WITH t AS NOT MATERIALIZED (SELECT film_id FROM api.films) SELECT * FROM t",
+			want: "WITH t AS NOT MATERIALIZED (SELECT film_id FROM api.films) SELECT * FROM t LIMIT 100",
+		},
+		{
+			name: "колонка CTE берётся из первой ветви объединения",
+			sql:  "WITH t AS (SELECT title FROM api.films UNION SELECT nickname FROM api.users) SELECT title FROM t",
+			want: "WITH t AS (SELECT title FROM api.films UNION SELECT nickname FROM api.users) SELECT title FROM t LIMIT 100",
+		},
+		{
 			name: "соединение по алиасам",
 			sql:  "SELECT f.title, r.score FROM api.films f JOIN api.reviews r ON r.film_id = f.film_id WHERE r.user_id = 5",
 			want: "SELECT f.title, r.score FROM api.films f JOIN api.reviews r ON r.film_id = f.film_id WHERE r.user_id = 5 LIMIT 100",
@@ -133,6 +337,41 @@ func TestAllows(t *testing.T) {
 			sql:  "SELECT score::text FROM api.reviews",
 			want: "SELECT score::text FROM api.reviews LIMIT 100",
 		},
+		{
+			name: "колонка USING без квалификации",
+			sql:  "SELECT film_id FROM api.films f JOIN api.reviews r USING (film_id)",
+			want: "SELECT film_id FROM api.films f JOIN api.reviews r USING (film_id) LIMIT 100",
+		},
+		{
+			name: "NATURAL JOIN по общей колонке",
+			sql:  "SELECT film_id FROM api.films f NATURAL JOIN api.reviews r",
+			want: "SELECT film_id FROM api.films f NATURAL JOIN api.reviews r LIMIT 100",
+		},
+		{
+			name: "TABLE как синоним выборки всего",
+			sql:  "TABLE api.films",
+			want: "SELECT * FROM api.films LIMIT 100",
+		},
+		{
+			name: "маркер ONLY сохраняется",
+			sql:  "SELECT * FROM ONLY api.films",
+			want: "SELECT * FROM ONLY api.films LIMIT 100",
+		},
+		{
+			name: "DISTINCT ON",
+			sql:  "SELECT DISTINCT ON (age_rating) age_rating, title FROM api.films ORDER BY age_rating, title",
+			want: "SELECT DISTINCT ON (age_rating) age_rating, title FROM api.films ORDER BY age_rating, title LIMIT 100",
+		},
+		{
+			name: "массив из подзапроса",
+			sql:  "SELECT ARRAY(SELECT title FROM api.films)",
+			want: "SELECT ARRAY(SELECT title FROM api.films) LIMIT 100",
+		},
+		{
+			name: "VALUES с именами колонок",
+			sql:  "SELECT * FROM (VALUES (1, 2)) v(a, b)",
+			want: "SELECT * FROM (VALUES (1, 2)) v(a, b) LIMIT 100",
+		},
 	}
 	guard := newGuard(t)
 	for _, testCase := range cases {
@@ -168,11 +407,53 @@ func TestRefuses(t *testing.T) {
 		{"вставка", "INSERT INTO api.films (title) VALUES ('x')", ErrNotSelect},
 		{"удаление", "DELETE FROM api.films", ErrNotSelect},
 		{"обновление", "UPDATE api.films SET title = 'x'", ErrNotSelect},
-		{"cte", "WITH x AS (SELECT title FROM api.films) SELECT * FROM x", ErrNode},
-		{"подзапрос в where", "SELECT title FROM api.films WHERE film_id IN (SELECT film_id FROM api.reviews)", ErrNode},
-		{"подзапрос в from", "SELECT * FROM (SELECT title FROM api.films) x", ErrNode},
-		{"объединение", "SELECT title FROM api.films UNION SELECT nickname FROM api.users", ErrNode},
 		{"блокировка", "SELECT title FROM api.films FOR UPDATE", ErrNode},
+		{"блокировка в теле CTE", "WITH t AS (SELECT film_id FROM api.films FOR UPDATE) SELECT * FROM t", ErrNode},
+		{"блокировка на подзапросе", "SELECT * FROM (SELECT title FROM api.films) x FOR SHARE", ErrNode},
+		{"блокировка в ветви объединения", "SELECT title FROM api.films UNION SELECT nickname FROM api.users FOR UPDATE", ErrNode},
+		{"SELECT INTO в подзапросе", "SELECT * FROM (SELECT title INTO x FROM api.films) y", ErrNode},
+		{"SELECT INTO в ветви объединения", "SELECT title FROM api.films UNION SELECT nickname INTO x FROM api.users", ErrNode},
+		{"FILTER у агрегата", "SELECT sum(score) FILTER (WHERE score > 5) FROM api.reviews", ErrNode},
+		{"tablesample", "SELECT * FROM api.films TABLESAMPLE SYSTEM (10)", ErrNode},
+		{"collate", "SELECT title FROM api.films ORDER BY title COLLATE \"C\"", ErrNode},
+		{"similar to", "SELECT title FROM api.films WHERE title SIMILAR TO 'A%'", ErrFunction},
+		{"at time zone", "SELECT created_at AT TIME ZONE 'UTC' FROM api.reviews", ErrFunction},
+		{"escape в like", "SELECT title FROM api.films WHERE title LIKE 'A%' ESCAPE '\\'", ErrFunction},
+		{"колонка CTE вне списка", "WITH t AS (SELECT film_id FROM api.films) SELECT title FROM t", ErrColumn},
+		{"имя CTE вне FROM не даёт колонку", "WITH t AS (SELECT film_id AS email FROM api.films) SELECT email FROM api.users", ErrColumn},
+		{"имя CTE вне FROM не даёт отношение", "WITH t AS (SELECT film_id FROM api.films) SELECT t.film_id FROM api.reviews", ErrColumn},
+		{"звёздочка по CTE вне FROM", "WITH t AS (SELECT film_id FROM api.films) SELECT t.* FROM api.reviews", ErrColumn},
+		{"корреляция на CTE вне FROM внешнего блока", "WITH t AS (SELECT film_id FROM api.films) SELECT * FROM api.reviews r WHERE EXISTS (SELECT 1 FROM api.users WHERE t.film_id = r.film_id)", ErrColumn},
+		{"звёздочка в CTE не берёт имена соседних CTE", "WITH a AS (SELECT film_id AS email FROM api.films), b AS (SELECT * FROM api.users) SELECT email FROM b", ErrColumn},
+		{"системная колонка через имя CTE", "WITH t(ctid) AS (SELECT film_id FROM api.films) SELECT ctid FROM api.films", ErrColumn},
+		{"подзапрос в FROM не видит внешний FROM", "SELECT * FROM (SELECT title FROM api.films f WHERE f.film_id = r.film_id) x, api.reviews r", ErrColumn},
+		{"сортировка объединения по имени второй ветви", "SELECT title FROM api.films UNION SELECT nickname FROM api.users ORDER BY nickname", ErrColumn},
+		{"колонка второй ветви объединения не выходит из CTE", "WITH t AS (SELECT title FROM api.films UNION SELECT nickname FROM api.users) SELECT nickname FROM t", ErrColumn},
+		{"тело CTE с удалением", "WITH d AS (DELETE FROM api.films RETURNING *) SELECT * FROM d", ErrNode},
+		{"тело CTE с обновлением", "WITH u AS (UPDATE api.films SET title = 'x' RETURNING film_id) SELECT * FROM u", ErrNode},
+		{"тело CTE со вставкой", "WITH i AS (INSERT INTO api.films (title) VALUES ('x') RETURNING film_id) SELECT * FROM i", ErrNode},
+		{"рекурсивный CTE", "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) SELECT * FROM t", ErrNode},
+		{"SEARCH без RECURSIVE", "WITH t(n) AS (SELECT 1) SEARCH DEPTH FIRST BY n SET o SELECT * FROM t", ErrNode},
+		{"CYCLE без RECURSIVE", "WITH t(n) AS (SELECT 1) CYCLE n SET c USING path SELECT * FROM t", ErrNode},
+		{"рекурсивный WITH внутри нерекурсивного", "WITH t AS (WITH RECURSIVE u(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM u) SELECT * FROM u) SELECT * FROM t", ErrNode},
+		{"ссылка на себя без RECURSIVE", "WITH t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) SELECT * FROM t", ErrRelation},
+		{"имя CTE в своём теле", "WITH films AS (SELECT count(*) FROM films) SELECT * FROM films", ErrRelation},
+		{"колонка внешнего блока без корреляции", "SELECT title FROM (SELECT title FROM api.films) x WHERE email = 'a'", ErrColumn},
+		{"окно по чужой колонке", "SELECT row_number() OVER (PARTITION BY nosuch) FROM api.films", ErrColumn},
+		{"окно по чужой таблице", "SELECT row_number() OVER (ORDER BY z.nosuch) FROM api.films", ErrColumn},
+		{"LATERAL", "SELECT title FROM api.films f, LATERAL (SELECT score FROM api.reviews r WHERE r.film_id = f.film_id) x", ErrNode},
+		{"наборы группировки", "SELECT count(*) FROM api.films GROUP BY GROUPING SETS ((age_rating))", ErrNode},
+		{"ROLLUP", "SELECT count(*) FROM api.films GROUP BY ROLLUP (age_rating)", ErrNode},
+		{"CUBE", "SELECT count(*) FROM api.films GROUP BY CUBE (age_rating)", ErrNode},
+		{"SELECT INTO", "SELECT title INTO new_table FROM api.films", ErrNode},
+		{"границы ряда не литералы", "SELECT * FROM generate_series(1, max(film_id)) AS g", ErrFunction},
+		{"ряд больше предела", "SELECT * FROM generate_series(1, 100000) AS g", ErrFunction},
+		{"ряд на единицу больше предела", "SELECT * FROM generate_series(1, 101) AS g", ErrFunction},
+		{"ряд с нулевым шагом", "SELECT * FROM generate_series(1, 5, 0) AS g", ErrFunction},
+		{"ряд с дробным шагом", "SELECT * FROM generate_series(1, 5, 0.001) AS g", ErrFunction},
+		{"ряд с нелитеральным шагом", "SELECT * FROM generate_series(1, 5, (SELECT 1)) AS g", ErrFunction},
+		{"другая функция набора", "SELECT * FROM unnest(ARRAY[1, 2]) AS u", ErrFunction},
+		{"подписи к ряду", "SELECT * FROM generate_subscripts(ARRAY[1, 2], 1) AS g", ErrFunction},
 		{"опасная функция", "SELECT pg_sleep(10)", ErrFunction},
 		{"чтение файла", "SELECT pg_read_file('/etc/passwd')", ErrFunction},
 		{"функция в условии", "SELECT title FROM api.films WHERE pg_sleep(1) IS NULL", ErrFunction},
@@ -226,6 +507,73 @@ func TestOidOracleIsClosed(t *testing.T) {
 	}
 	if !errors.Is(firstErr, ErrType) {
 		t.Fatalf("ожидался отказ по типу, получено %v", firstErr)
+	}
+}
+
+// Причина отказа по рекурсии обязана называть альтернативу: иначе модель
+// повторяет тот же запрос.
+func TestRecursiveHint(t *testing.T) {
+	guard := newGuard(t)
+	_, err := guard.Check("WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) SELECT * FROM t")
+	if err == nil {
+		t.Fatal("ожидался отказ")
+	}
+	if !strings.Contains(err.Error(), "generate_series") {
+		t.Fatalf("в причине нет подсказки: %v", err)
+	}
+}
+
+// Области видимости не смешиваются: колонка CTE не видна снаружи как колонка
+// отношения, а псевдоним внешнего блока виден только через корреляцию.
+func TestScopesAreSeparate(t *testing.T) {
+	guard := newGuard(t)
+	allowed := []string{
+		"SELECT t.film_id FROM (SELECT film_id FROM api.films) t",
+		"SELECT f.title FROM api.films f WHERE EXISTS (SELECT 1 FROM api.reviews r WHERE r.film_id = f.film_id)",
+	}
+	for _, sql := range allowed {
+		if _, err := guard.Check(sql); err != nil {
+			t.Fatalf("%s: неожиданный отказ: %v", sql, err)
+		}
+	}
+	refused := []string{
+		// имя подзапроса не обязано совпадать с именем отношения внутри
+		"SELECT films.title FROM (SELECT film_id FROM api.films) films",
+		// во внешний блок выходит только список выборки подзапроса
+		"SELECT film_id FROM (SELECT title FROM api.films) x",
+	}
+	for _, sql := range refused {
+		if got, err := guard.Check(sql); err == nil {
+			t.Fatalf("%s: ожидался отказ, получено %q", sql, got)
+		}
+	}
+}
+
+// Приоритет имён как в PostgreSQL: псевдоним в FROM заслоняет CTE, CTE заслоняет
+// отношение, вложенный CTE с тем же именем заслоняет внешний.
+func TestNamePriority(t *testing.T) {
+	guard := newGuard(t)
+	allowed := []string{
+		"WITH t AS (SELECT title FROM api.films) SELECT t.nickname FROM t JOIN api.users t ON true",
+		"WITH films AS (SELECT title FROM api.collections) SELECT title FROM films",
+		"WITH outer1 AS (SELECT film_id FROM api.films) " +
+			"SELECT * FROM (WITH outer1 AS (SELECT title FROM api.films) SELECT title FROM outer1) x",
+	}
+	for _, sql := range allowed {
+		if _, err := guard.Check(sql); err != nil {
+			t.Fatalf("%s: неожиданный отказ: %v", sql, err)
+		}
+	}
+	refused := []string{
+		// псевдоним api.users t заслоняет CTE с тем же именем: колонки title в нём нет
+		"WITH t AS (SELECT title FROM api.films) SELECT t.title FROM t JOIN api.users t ON true",
+		// CTE films заслоняет отношение: release_year в нём нет
+		"WITH films AS (SELECT title FROM api.collections) SELECT release_year FROM films",
+	}
+	for _, sql := range refused {
+		if got, err := guard.Check(sql); err == nil {
+			t.Fatalf("%s: ожидался отказ, получено %q", sql, got)
+		}
 	}
 }
 
