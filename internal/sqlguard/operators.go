@@ -27,10 +27,23 @@ func (g *Guard) resolveOperator(expr *pg_query.A_Expr) error {
 	default:
 		return nil
 	}
-	if len(expr.Name) != 1 {
-		return &Error{Kind: ErrOperator, Detail: operatorName(expr.Name)}
+	return g.checkOperatorName(expr.Name)
+}
+
+// Оператор сортировки ORDER BY ... USING op тоже зовёт функцию, поэтому идёт по тому
+// же списку, что и операторы выражений.
+func (g *Guard) resolveSortOperator(sortBy *pg_query.SortBy) error {
+	if len(sortBy.UseOp) == 0 {
+		return nil
 	}
-	symbol := expr.Name[0].GetString_()
+	return g.checkOperatorName(sortBy.UseOp)
+}
+
+func (g *Guard) checkOperatorName(name []*pg_query.Node) error {
+	if len(name) != 1 {
+		return &Error{Kind: ErrOperator, Detail: operatorName(name)}
+	}
+	symbol := name[0].GetString_()
 	if symbol == nil {
 		return &Error{Kind: ErrOperator, Detail: "name is not a string"}
 	}

@@ -270,3 +270,42 @@ func TestQueryReusableAfterError(t *testing.T) {
 		t.Fatalf("счётчик фильмов: %v", result.Rows)
 	}
 }
+
+// Пределы выставляются в каждой транзакции, а не берутся у роли: роль
+// переключается внутри транзакции, и её настройки после этого не применяются.
+func TestLimitsReachTheSession(t *testing.T) {
+	settings := stand(t)
+	instance := runner(t, nil)
+	const probe = "SELECT " +
+		"(EXTRACT(EPOCH FROM current_setting('statement_timeout')::interval) * 1000)::bigint, " +
+		"(EXTRACT(EPOCH FROM current_setting('lock_timeout')::interval) * 1000)::bigint, " +
+		"pg_size_bytes(current_setting('work_mem'))::bigint, " +
+		"current_setting('search_path'), " +
+		"pg_size_bytes(current_setting('temp_file_limit'))::bigint"
+	result, err := instance.Query(context.Background(), 1, probe)
+	if err != nil {
+		t.Fatalf("чтение настроек сессии: %v", err)
+	}
+	if len(result.Rows) != 1 {
+		t.Fatalf("ожидалась одна строка настроек, получено %d", len(result.Rows))
+	}
+	row := result.Rows[0]
+	if statement, want := row[0].(int64), settings.StatementLimit.Milliseconds(); statement != want {
+		t.Fatalf("statement_timeout %d мс вместо %d", statement, want)
+	}
+	if lock, want := row[1].(int64), settings.LockTimeout.Milliseconds(); lock != want {
+		t.Fatalf("lock_timeout %d мс вместо %d", lock, want)
+	}
+	workMem := row[2].(int64)
+	if want := int64(settings.WorkMemKB) * 1024; workMem != want {
+		t.Fatalf("work_mem %d байт вместо %d", workMem, want)
+	}
+	if searchPath := row[3].(string); searchPath != settings.SearchPath {
+		t.Fatalf("search_path %q вместо %q", searchPath, settings.SearchPath)
+	}
+	// temp_file_limit суперпользовательский: выставляется на базе, а не в транзакции,
+	// и минус единица означала бы отсутствие предела
+	if tempFile := row[4].(int64); tempFile <= 0 {
+		t.Fatalf("temp_file_limit %d: предел не выставлен на уровне базы", tempFile)
+	}
+}

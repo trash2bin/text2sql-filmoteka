@@ -265,6 +265,8 @@ func (g *Guard) checkBlockNodes(stmt *pg_query.SelectStmt, block scope) error {
 			return g.resolveFunction(node.GetFuncCall())
 		case node.GetAExpr() != nil:
 			return g.resolveOperator(node.GetAExpr())
+		case node.GetSortBy() != nil:
+			return g.resolveSortOperator(node.GetSortBy())
 		case node.GetSubLink() != nil:
 			return g.analyzeSubLink(node.GetSubLink(), block)
 		case node.GetRangeSubselect() != nil:

@@ -388,11 +388,6 @@ func TestAllows(t *testing.T) {
 			want: "SELECT * FROM api.films LIMIT 100",
 		},
 		{
-			name: "маркер ONLY сохраняется",
-			sql:  "SELECT * FROM ONLY api.films",
-			want: "SELECT * FROM ONLY api.films LIMIT 100",
-		},
-		{
 			name: "DISTINCT ON",
 			sql:  "SELECT DISTINCT ON (age_rating) age_rating, title FROM api.films ORDER BY age_rating, title",
 			want: "SELECT DISTINCT ON (age_rating) age_rating, title FROM api.films ORDER BY age_rating, title LIMIT 100",
@@ -656,10 +651,116 @@ func TestNamePriority(t *testing.T) {
 		"WITH films AS (SELECT title FROM api.collections) SELECT release_year FROM films",
 		// псевдоним внутреннего блока заслоняет CTE: title есть только у CTE
 		"WITH t AS (SELECT title FROM api.films) SELECT (SELECT t.title FROM api.users t) FROM api.films",
+		// естественное соединение не открывает колонку, которой нет ни в одном отношении
+		"SELECT nickname FROM api.films NATURAL JOIN api.reviews",
 	}
 	for _, sql := range refused {
 		if got, err := guard.Check(sql); err == nil {
 			t.Fatalf("%s: ожидался отказ, получено %q", sql, got)
+		}
+	}
+}
+
+// Псевдоним соединения по USING и естественное соединение дают общие колонки,
+// которые PostgreSQL разрешает без квалификации.
+func TestJoinColumnsNeedNoQualifier(t *testing.T) {
+	guard := newGuard(t)
+	allowed := []string{
+		"SELECT film_id FROM api.films f JOIN api.reviews r USING (film_id)",
+		"SELECT film_id, score FROM api.films NATURAL JOIN api.reviews",
+		"SELECT title, score FROM api.films f NATURAL JOIN api.reviews r",
+		"SELECT api.films.film_id FROM api.films NATURAL JOIN api.reviews",
+	}
+	for _, sql := range allowed {
+		if _, err := guard.Check(sql); err != nil {
+			t.Fatalf("%s: неожиданный отказ: %v", sql, err)
+		}
+	}
+}
+
+// Маркер наследования у представлений ничего не меняет: потомков у них нет.
+// PostgreSQL считает «включая потомков» значением по умолчанию, поэтому депарсер
+// его опускает, а явный ONLY сохраняет.
+func TestInheritanceMarker(t *testing.T) {
+	guard := newGuard(t)
+	cases := []struct {
+		name string
+		sql  string
+		want string
+	}{
+		{
+			name: "маркер потомков опускается",
+			sql:  "SELECT film_id FROM api.films *",
+			want: "SELECT film_id FROM api.films LIMIT 100",
+		},
+		{
+			name: "маркер потомков без пробела",
+			sql:  "SELECT * FROM api.films* LIMIT 3",
+			want: "SELECT * FROM api.films LIMIT 3",
+		},
+		{
+			name: "ONLY сохраняется",
+			sql:  "SELECT * FROM ONLY api.films",
+			want: "SELECT * FROM ONLY api.films LIMIT 100",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, err := guard.Check(testCase.sql)
+			if err != nil {
+				t.Fatalf("неожиданный отказ: %v", err)
+			}
+			if got != testCase.want {
+				t.Fatalf("получено  %q\nожидалось %q", got, testCase.want)
+			}
+		})
+	}
+}
+
+// Потолок ставится на корневой узел: внутренний предел — это законный top-N,
+// и подменять его потолком значит менять ответ.
+func TestLimitInsideCTE(t *testing.T) {
+	guard := newGuard(t)
+	cases := []struct {
+		name string
+		sql  string
+		want string
+	}{
+		{
+			name: "предел меньше потолка",
+			sql:  "WITH top AS (SELECT film_id FROM api.films ORDER BY film_id LIMIT 2) SELECT * FROM top",
+			want: "WITH top AS (SELECT film_id FROM api.films ORDER BY film_id LIMIT 2) SELECT * FROM top LIMIT 100",
+		},
+		{
+			name: "предел больше потолка",
+			sql:  "WITH top AS (SELECT film_id FROM api.films ORDER BY film_id LIMIT 100000) SELECT * FROM top",
+			want: "WITH top AS (SELECT film_id FROM api.films ORDER BY film_id LIMIT 100000) SELECT * FROM top LIMIT 100",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, err := guard.Check(testCase.sql)
+			if err != nil {
+				t.Fatalf("неожиданный отказ: %v", err)
+			}
+			if got != testCase.want {
+				t.Fatalf("получено  %q\nожидалось %q", got, testCase.want)
+			}
+		})
+	}
+}
+
+// Список псевдонимов колонок длиннее вывода валидатор не ловит: число колонок
+// неизвестно, пока не разобрано тело. СУБД откажет сама, слой database.
+func TestColumnAliasesLongerThanOutput(t *testing.T) {
+	guard := newGuard(t)
+	allowed := []string{
+		"SELECT b FROM generate_series(1, 5) g(a, b)",
+		"SELECT a FROM (VALUES (1, 2)) v(a, b, c)",
+	}
+	for _, sql := range allowed {
+		if _, err := guard.Check(sql); err != nil {
+			t.Fatalf("%s: неожиданный отказ: %v", sql, err)
 		}
 	}
 }
@@ -762,6 +863,34 @@ func TestStatementKindsAreRefused(t *testing.T) {
 			var guardError *Error
 			if !errors.As(err, &guardError) || guardError.Detail == "" {
 				t.Fatalf("у отказа нет причины для аудита: %v", err)
+			}
+		})
+	}
+}
+
+// Оператор сортировки — тоже вызов функции, поэтому проверяется тем же списком,
+// что и операторы выражений.
+func TestSortOperatorIsChecked(t *testing.T) {
+	guard := newGuard(t)
+	allowed := "SELECT title FROM api.films ORDER BY title USING <"
+	if _, err := guard.Check(allowed); err != nil {
+		t.Fatalf("%s: неожиданный отказ: %v", allowed, err)
+	}
+	refused := []struct {
+		name string
+		sql  string
+	}{
+		{"оператор вне списка", "SELECT title FROM api.films ORDER BY title USING ~<~"},
+		{"квалифицированный оператор", "SELECT title FROM api.films ORDER BY title USING OPERATOR(pg_catalog.<)"},
+	}
+	for _, testCase := range refused {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, err := guard.Check(testCase.sql)
+			if err == nil {
+				t.Fatalf("ожидался отказ, получено %q", got)
+			}
+			if !errors.Is(err, ErrOperator) {
+				t.Fatalf("ожидался %v, получено %v", ErrOperator, err)
 			}
 		})
 	}
