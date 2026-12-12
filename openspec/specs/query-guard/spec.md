@@ -261,6 +261,11 @@ MUST приводить к отказу при сборке валидатора
 - **WHEN** модель вернула `LIMIT 0`
 - **THEN** в СУБД уходит `LIMIT 0`, а не потолок
 
+#### Scenario: Предел внутри тела CTE
+
+- **WHEN** модель вернула `WITH top AS (SELECT film_id FROM api.films ORDER BY film_id LIMIT 2) SELECT * FROM top`
+- **THEN** `LIMIT 2` остаётся в теле CTE, а потолок приложения ставится на корневой узел
+
 ### Requirement: Каноническая форма
 
 Исполняться MUST только SQL, полученный разбором проверенного дерева. Каноническая
@@ -336,6 +341,12 @@ MUST приводить к отказу при сборке валидатора
 
 - **WHEN** запрос содержит `title OPERATOR(public.~) 'a'`
 - **THEN** запрос отклоняется с указанием оператора, независимо от схемы
+
+#### Scenario: Оператор сортировки
+
+- **WHEN** запрос содержит `ORDER BY title USING op`
+- **THEN** `op` проверяется тем же списком, что и операторы выражений, а
+  квалифицированное имя отклоняется
 
 #### Scenario: Причина отказа
 
@@ -423,6 +434,22 @@ MUST приводить к отказу при сборке валидатора
 
 - **WHEN** запрос содержит `JOIN api.films f USING (film_id) AS j`
 - **THEN** обращение `j.film_id` разрешено, а `j.title` отклоняется
+
+#### Scenario: Колонка соединения по USING
+
+- **WHEN** запрос содержит `SELECT film_id FROM api.films f JOIN api.reviews r USING (film_id)`
+- **THEN** колонка `film_id` разрешена без указания отношения
+
+#### Scenario: Естественное соединение
+
+- **WHEN** запрос содержит `SELECT film_id, score FROM api.films NATURAL JOIN api.reviews`
+- **THEN** общая колонка соединения и колонка одного отношения разрешены без
+  квалификации
+
+#### Scenario: Колонка вне естественного соединения
+
+- **WHEN** запрос содержит `SELECT nickname FROM api.films NATURAL JOIN api.reviews`
+- **THEN** запрос отклоняется с именем колонки
 
 ### Requirement: Тело CTE это только SELECT
 
