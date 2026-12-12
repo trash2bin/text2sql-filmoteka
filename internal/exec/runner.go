@@ -54,11 +54,13 @@ func New(options Options) (*Runner, error) {
 	if options.MaxBytes < 1 {
 		return nil, errors.New("exec: MaxBytes must be positive")
 	}
-	if options.Timeout <= 0 {
-		return nil, errors.New("exec: Timeout must be positive")
+	// предел уходит в SET LOCAL целыми миллисекундами: 0 в PostgreSQL означает
+	// «без предела», поэтому всё, что короче миллисекунды, отвергается
+	if options.Timeout < time.Millisecond {
+		return nil, errors.New("exec: Timeout must be at least a millisecond")
 	}
-	if options.LockTimeout <= 0 {
-		return nil, errors.New("exec: LockTimeout must be positive")
+	if options.LockTimeout < time.Millisecond {
+		return nil, errors.New("exec: LockTimeout must be at least a millisecond")
 	}
 	if options.WorkMemKB < 1 {
 		return nil, errors.New("exec: WorkMemKB must be positive")
