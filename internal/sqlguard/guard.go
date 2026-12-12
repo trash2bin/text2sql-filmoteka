@@ -12,6 +12,9 @@ import (
 )
 
 type Guard struct {
+	// schema это имя схемы витрины: выводится из ключей каталога, чтобы валидатор
+	// не зависел от развёртывания.
+	schema    string
 	relations map[string]map[string]bool
 	functions map[string]bool
 	operators map[string]bool
@@ -19,7 +22,8 @@ type Guard struct {
 	maxRows   int32
 }
 
-// Каталог приходит в виде {"api.films": ["film_id", "title"]}.
+// Каталог приходит в виде {"api.films": ["film_id", "title"]}. Имя схемы витрины
+// берётся из ключей: валидатор не знает, как называется витрина, и не должен.
 func New(relations map[string][]string, functions, operators, types []string, maxRows int) (*Guard, error) {
 	if maxRows < 1 {
 		return nil, errors.New("sqlguard: maxRows must be positive")
@@ -32,8 +36,15 @@ func New(relations map[string][]string, functions, operators, types []string, ma
 		maxRows:   int32(maxRows),
 	}
 	for name, columns := range relations {
-		if !strings.HasPrefix(name, "api.") {
-			return nil, fmt.Errorf("sqlguard: relation %q is outside the api schema", name)
+		viewSchema, _, found := strings.Cut(name, ".")
+		if !found || viewSchema == "" {
+			return nil, fmt.Errorf("sqlguard: relation %q is not qualified", name)
+		}
+		if guard.schema == "" {
+			guard.schema = viewSchema
+		}
+		if viewSchema != guard.schema {
+			return nil, fmt.Errorf("sqlguard: relation %q is outside schema %q", name, guard.schema)
 		}
 		if len(columns) == 0 {
 			return nil, fmt.Errorf("sqlguard: relation %q has no columns", name)
@@ -76,10 +87,12 @@ func (g *Guard) Check(raw string) (string, error) {
 	if selectStmt == nil {
 		return "", &Error{Kind: ErrNotSelect, Detail: nodeName(statement)}
 	}
-	if err := g.checkTypes(tree); err != nil {
+	// отношения и колонки раньше типов: причина отказа должна называть то, что
+	// запрос пытался прочитать, а не приведение, которым он пользуется
+	if _, err := g.analyzeBlock(selectStmt, scope{}); err != nil {
 		return "", err
 	}
-	if _, err := g.analyzeBlock(selectStmt, scope{}); err != nil {
+	if err := g.checkTypes(tree); err != nil {
 		return "", err
 	}
 	selectStmt.LimitCount = g.limitNode(selectStmt.LimitCount)

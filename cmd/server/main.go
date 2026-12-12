@@ -79,7 +79,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	schema, err := catalog.Load(ctx, agentPool)
+	schema, err := catalog.Load(ctx, agentPool, settings.ViewSchema())
 	if err != nil {
 		return err
 	}
@@ -120,25 +120,20 @@ func run(logger *slog.Logger) error {
 	}
 
 	service, err := query.New(query.Options{
-		Model:        model,
-		Store:        memory,
-		Plans:        memory,
-		Sessions:     memory,
-		Usage:        memory,
-		Dialogs:      memory,
-		Input:        inputGuard,
-		Guard:        sqlGuard,
-		Runner:       runner,
-		Audit:        auditWriter,
-		Catalog:      schema,
-		MaxRows:      settings.MaxRows,
-		MaxQueryCost: settings.MaxQueryCost,
-		Timeout:      settings.AskTimeout,
-		ReplyTimeout: settings.ReplyTimeout,
-		ExtraTurns:   settings.ExtraTurns,
-		Parallelism:  settings.ToolParallel,
-		ModelReady:   ready,
-		Logger:       logger,
+		Model:      model,
+		Store:      memory,
+		Plans:      memory,
+		Sessions:   memory,
+		Usage:      memory,
+		Dialogs:    memory,
+		Input:      inputGuard,
+		Guard:      sqlGuard,
+		Runner:     runner,
+		Audit:      auditWriter,
+		Catalog:    schema,
+		Settings:   query.SettingsFrom(settings),
+		ModelReady: ready,
+		Logger:     logger,
 	})
 	if err != nil {
 		return err
@@ -229,8 +224,16 @@ func modelClient(settings config.Config, usage store.UsageSink, logger *slog.Log
 
 	clients := map[string]llm.Client{}
 
+	if settings.LLM.ModelReady() && (settings.LLM.Script != "" || settings.LLM.StubSQL != "") {
+		logger.Warn("model key is set, LLM_SCRIPT and LLM_STUB_SQL are ignored")
+	}
 	switch {
 	case settings.LLM.ModelReady():
+		// адрес провайдера задаётся настройкой: ядро знает адреса только своих
+		// клиентов, а подставлять чужой адрес по имени провайдера нельзя
+		if settings.LLM.BaseURL == "" {
+			return nil, false, errors.New("query: LLM_BASE_URL is required when LLM_API_KEY is set")
+		}
 		client := sdk.NewClient(
 			option.WithAPIKey(settings.LLM.APIKey),
 			option.WithBaseURL(settings.LLM.BaseURL),

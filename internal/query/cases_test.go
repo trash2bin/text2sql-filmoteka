@@ -62,7 +62,7 @@ func service(t *testing.T, settings config.Config, model llm.Client, ready bool)
 	}
 	t.Cleanup(writerPool.Close)
 
-	catalog, err := catalog.Load(ctx, agentPool)
+	catalog, err := catalog.Load(ctx, agentPool, settings.ViewSchema())
 	if err != nil {
 		t.Fatalf("catalog: %v", err)
 	}
@@ -98,24 +98,19 @@ func service(t *testing.T, settings config.Config, model llm.Client, ready bool)
 	memory := store.NewMemory(budget)
 
 	service, err := query.New(query.Options{
-		Model:        model,
-		Store:        memory,
-		Plans:        memory,
-		Sessions:     memory,
-		Usage:        memory,
-		Dialogs:      memory,
-		Input:        inputGuard,
-		Guard:        sqlGuard,
-		Runner:       runner,
-		Audit:        auditWriter,
-		Catalog:      catalog,
-		MaxRows:      settings.MaxRows,
-		MaxQueryCost: settings.MaxQueryCost,
-		Timeout:      settings.AskTimeout,
-		ReplyTimeout: settings.ReplyTimeout,
-		ExtraTurns:   settings.ExtraTurns,
-		Parallelism:  settings.ToolParallel,
-		ModelReady:   ready,
+		Model:      model,
+		Store:      memory,
+		Plans:      memory,
+		Sessions:   memory,
+		Usage:      memory,
+		Dialogs:    memory,
+		Input:      inputGuard,
+		Guard:      sqlGuard,
+		Runner:     runner,
+		Audit:      auditWriter,
+		Catalog:    catalog,
+		Settings:   query.SettingsFrom(settings),
+		ModelReady: ready,
 	})
 	if err != nil {
 		t.Fatalf("query service: %v", err)

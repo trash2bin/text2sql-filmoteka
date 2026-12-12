@@ -79,3 +79,41 @@ func TestLoadResourceLimits(t *testing.T) {
 		t.Fatalf("SearchPath = %q", settings.SearchPath)
 	}
 }
+
+// Переключатель правил задаёт режим прогона: опечатка в нём не должна молча
+// оставлять правила включёнными.
+func TestPromptRulesSwitch(t *testing.T) {
+	t.Setenv("PROMPT_RULES", "off")
+	settings, err := config.Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if settings.PromptRules {
+		t.Fatal("PROMPT_RULES=off оставил правила включёнными")
+	}
+	t.Setenv("PROMPT_RULES", "может быть")
+	_, err = config.Load()
+	if err == nil || !strings.Contains(err.Error(), "PROMPT_RULES") {
+		t.Fatalf("ожидалась ошибка на неизвестное значение: %v", err)
+	}
+	if !strings.Contains(err.Error(), "on or off") {
+		t.Fatalf("ошибка переключателя говорит не про переключатель: %v", err)
+	}
+}
+
+// Адрес провайдера не выводится из его имени: иначе опечатка в имени отправила бы
+// ключ чужому вендору, а нового провайдера ядра мы бы не узнали.
+func TestBaseURLIsNotGuessed(t *testing.T) {
+	t.Setenv("LLM_API_KEY", "test-key")
+	t.Setenv("LLM_BASE_URL", "")
+	for _, provider := range []string{"polza", "nvidia", "openai", "опечатка"} {
+		t.Setenv("LLM_PROVIDER", provider)
+		settings, err := config.Load()
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+		if settings.LLM.BaseURL != "" {
+			t.Fatalf("провайдер %q получил адрес %q", provider, settings.LLM.BaseURL)
+		}
+	}
+}

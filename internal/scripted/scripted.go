@@ -69,25 +69,25 @@ func SQLScript(sql string) Script {
 }
 
 // Выдаёт скрипт заново каждой новой сессии: демо-сервер обслуживает много
-// вопросов одним поведением, а клиент ядра расходует ответы по одному.
+// вопросов одним поведением, а клиент ядра расходует ответы по одному. Клиент
+// держится на сессию, иначе два одновременных вопроса сбрасывали бы друг друга.
 type Player struct {
 	script  Script
 	mu      sync.Mutex
-	session string
-	client  *llm.ScriptedClient
+	clients map[string]*llm.ScriptedClient
 }
 
 func NewPlayer(script Script) *Player {
-	return &Player{script: script}
+	return &Player{script: script, clients: map[string]*llm.ScriptedClient{}}
 }
 
 func (p *Player) Stream(ctx context.Context, request llm.Request, emit func(llm.StreamEvent) error) (llm.Response, error) {
 	p.mu.Lock()
-	if request.SessionID != p.session {
-		p.session = request.SessionID
-		p.client = &llm.ScriptedClient{Responses: p.script.Responses, Events: p.script.Events}
+	client, ok := p.clients[request.SessionID]
+	if !ok {
+		client = &llm.ScriptedClient{Responses: p.script.Responses, Events: p.script.Events}
+		p.clients[request.SessionID] = client
 	}
-	client := p.client
 	p.mu.Unlock()
 	return client.Stream(ctx, request, emit)
 }

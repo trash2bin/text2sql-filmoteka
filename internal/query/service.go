@@ -28,25 +28,22 @@ import (
 const frontID = "web"
 
 type Options struct {
-	Model        llm.Client
-	Store        store.SessionStore
-	Plans        store.PlanResolver
-	Sessions     store.SessionSink
-	Usage        store.UsageSink
-	Dialogs      store.ConversationStore
-	Input        agent.InputGuard
-	Guard        *sqlguard.Guard
-	Runner       *exec.Runner
-	Audit        *audit.Writer
-	Catalog      catalog.Catalog
-	MaxRows      int
-	MaxQueryCost float64
-	Timeout      time.Duration
-	ReplyTimeout time.Duration
-	ExtraTurns   int
-	Parallelism  int
-	ModelReady   bool
-	Logger       *slog.Logger
+	Model    llm.Client
+	Store    store.SessionStore
+	Plans    store.PlanResolver
+	Sessions store.SessionSink
+	Usage    store.UsageSink
+	Dialogs  store.ConversationStore
+	Input    agent.InputGuard
+	Guard    *sqlguard.Guard
+	Runner   *exec.Runner
+	Audit    *audit.Writer
+	Catalog  catalog.Catalog
+	Settings
+	// ModelReady означает, что клиент модели собран, а не что задан ключ: скрипт
+	// и заглушка тоже дают готовый клиент.
+	ModelReady bool
+	Logger     *slog.Logger
 }
 
 type Service struct {
@@ -82,9 +79,13 @@ func New(options Options) (*Service, error) {
 	}
 	return &Service{
 		options: options,
-		prompt:  prompts.System(prompts.SystemData{Schema: options.Catalog.Schema, MaxRows: options.MaxRows}),
-		logger:  logger,
-		active:  make(map[string]*agent.Service),
+		prompt: prompts.System(prompts.SystemData{
+			Schema:  options.Catalog.Schema,
+			MaxRows: options.MaxRows,
+			NoRules: options.NoPromptRules,
+		}),
+		logger: logger,
+		active: make(map[string]*agent.Service),
 	}, nil
 }
 

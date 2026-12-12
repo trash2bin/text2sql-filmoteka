@@ -26,6 +26,18 @@ func (s scope) push(next frame) scope {
 	return scope{frames: append(frames, next)}
 }
 
+// Псевдонимы списка выборки дописываются в уже открытый кадр: колонки результата
+// считаются по кадру с FROM, иначе звёздочка не раскроется.
+func (s scope) withAliases(aliases map[string]bool) scope {
+	if len(s.frames) == 0 {
+		return s
+	}
+	frames := make([]frame, len(s.frames))
+	copy(frames, s.frames)
+	frames[len(frames)-1].aliases = aliases
+	return scope{frames: frames}
+}
+
 // Кадр WITH хранит имена CTE, а не отношения блока: колонка CTE видна только там,
 // где CTE указан во FROM, иначе имя CTE подменяет отношение, которого в блоке нет.
 func (s scope) relation(name string) (map[string]bool, bool) {

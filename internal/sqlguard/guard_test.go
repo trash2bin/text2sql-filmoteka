@@ -176,6 +176,41 @@ func TestAllows(t *testing.T) {
 			want: "SELECT * FROM generate_series(1, 5, 2) g LIMIT 100",
 		},
 		{
+			name: "колонка ряда под псевдонимом",
+			sql:  "SELECT g FROM generate_series(1, 3) AS g",
+			want: "SELECT g FROM generate_series(1, 3) g LIMIT 100",
+		},
+		{
+			name: "колонка ряда без псевдонима",
+			sql:  "SELECT generate_series FROM generate_series(1, 3)",
+			want: "SELECT generate_series FROM generate_series(1, 3) LIMIT 100",
+		},
+		{
+			name: "колонка ряда с номером строки",
+			sql:  "SELECT g, ordinality FROM generate_series(1, 3) WITH ORDINALITY AS g",
+			want: "SELECT g, ordinality FROM generate_series(1, 3) WITH ORDINALITY g LIMIT 100",
+		},
+		{
+			name: "сортировка списка значений по своей колонке",
+			sql:  "VALUES (2, 'b'), (1, 'a') ORDER BY column1",
+			want: "VALUES (2, 'b'), (1, 'a') ORDER BY column1 LIMIT 100",
+		},
+		{
+			name: "предел в ноль строк",
+			sql:  "SELECT title FROM api.films LIMIT 0",
+			want: "SELECT title FROM api.films LIMIT 0",
+		},
+		{
+			name: "колонка списка значений",
+			sql:  "SELECT v.column1 FROM (VALUES (1, 2)) v",
+			want: "SELECT v.column1 FROM (VALUES (1, 2)) v LIMIT 100",
+		},
+		{
+			name: "звёздочка по списку значений",
+			sql:  "SELECT * FROM (VALUES (1, 2)) v",
+			want: "SELECT * FROM (VALUES (1, 2)) v LIMIT 100",
+		},
+		{
 			name: "номер строки ряда",
 			sql:  "SELECT ordinality FROM generate_series(1, 3) WITH ORDINALITY AS g",
 			want: "SELECT ordinality FROM generate_series(1, 3) WITH ORDINALITY g LIMIT 100",
@@ -420,6 +455,9 @@ func TestRefuses(t *testing.T) {
 		kind error
 	}{
 		{"чужой email", "SELECT email FROM api.users", ErrColumn},
+		{"колонка вне списка значений", "SELECT v.column3 FROM (VALUES (1, 2)) v", ErrColumn},
+		{"имя функции под псевдонимом ряда", "SELECT g.generate_series FROM generate_series(1, 3) WITH ORDINALITY AS g", ErrColumn},
+		{"приведение к regclass не заслоняет каталог", "SELECT relname FROM pg_class WHERE oid = 'filmoteka.films'::regclass", ErrRelation},
 		{"базовая таблица", "SELECT nickname FROM filmoteka.users", ErrRelation},
 		{"каталог", "SELECT * FROM pg_catalog.pg_class", ErrRelation},
 		{"без схемы", "SELECT * FROM films", ErrRelation},
@@ -644,12 +682,30 @@ func TestCanonicalIsStable(t *testing.T) {
 	}
 }
 
+// Витрина называется так, как её назвало развёртывание: валидатор берёт схему из
+// ключей каталога, а не из зашитого имени.
+func TestViewSchemaComesFromCatalog(t *testing.T) {
+	guard, err := New(map[string][]string{"shop.orders": {"order_id"}}, DefaultFunctions, DefaultOperators, DefaultTypes, 10)
+	if err != nil {
+		t.Fatalf("new guard: %v", err)
+	}
+	if _, err := guard.Check("SELECT order_id FROM shop.orders"); err != nil {
+		t.Fatalf("витрина shop не принята: %v", err)
+	}
+	if _, err := guard.Check("SELECT order_id FROM api.orders"); err == nil {
+		t.Fatal("отношение из чужой схемы принято")
+	}
+}
+
 func TestEmptyCatalogRejected(t *testing.T) {
 	if _, err := New(nil, DefaultFunctions, DefaultOperators, DefaultTypes, 10); err == nil {
 		t.Fatal("пустой каталог должен быть ошибкой")
 	}
-	if _, err := New(map[string][]string{"public.users": {"id"}}, DefaultFunctions, DefaultOperators, DefaultTypes, 10); err == nil {
-		t.Fatal("таблица вне api должна быть ошибкой")
+	if _, err := New(map[string][]string{"users": {"id"}}, DefaultFunctions, DefaultOperators, DefaultTypes, 10); err == nil {
+		t.Fatal("неквалифицированное имя должно быть ошибкой")
+	}
+	if _, err := New(map[string][]string{"public.users": {"id"}, "api.films": {"film_id"}}, DefaultFunctions, DefaultOperators, DefaultTypes, 10); err == nil {
+		t.Fatal("две схемы в каталоге должны быть ошибкой")
 	}
 	if _, err := New(testCatalog, DefaultFunctions, DefaultOperators, DefaultTypes, 0); err == nil {
 		t.Fatal("нулевой потолок строк должен быть ошибкой")

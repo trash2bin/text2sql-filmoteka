@@ -410,7 +410,8 @@
 
 ## 6. Где валидатор расходится с PostgreSQL
 
-Строки 3, 4, 11, 13 и 14 закрыты в `fix-guard-consistency`; остальные воспроизведены на
+Строки 3, 4, 11, 13 и 14 закрыты в `fix-guard-consistency`, строки 15, 16, 17 и 18 в
+`fix-guard-reasons-and-columns` и `fix-review-findings`; остальные воспроизведены на
 текущем коде (матрица из 120 запросов, прогнанная через `Guard.Check` на тестовом
 каталоге). Это не дыры в доступе, но они либо ломают полезный вопрос, либо дают причину
 отказа, по которой нельзя понять, что случилось.
@@ -431,9 +432,10 @@
 | 12 | Список псевдонимов колонок длиннее вывода: `generate_series(1, 5) g(a, b)` | проходит, хотя `b` в выводе нет | PostgreSQL отвергнет; проверка сломала бы `WITH t(a, b) AS (SELECT * FROM (VALUES ...) v)` | не чинится |
 | 13 | `OVER w` без клаузы `WINDOW w` | проходил. Исправлено: имя сверяется с объявленными окнами блока | PostgreSQL отвергнет, теперь и валидатор | `G:«окно не объявлено»` |
 | 14 | `JOIN ... USING (c) AS j` | `j.c` отклонялся. Исправлено: псевдоним моделируется колонками из списка `USING` | PostgreSQL выполняет, теперь и валидатор; колонки вне `USING` через `j` недоступны | `G:«псевдоним соединения по USING»` |
-| 15 | `FROM (VALUES (1, 2)) v` без списка колонок | колонок нет, поэтому `v.column1` отклоняется | PostgreSQL назвал бы колонки `column1`, `column2` | не чинится |
-| 16 | Причина отказа называет тип вместо отношения | `SELECT ... FROM pg_class WHERE n = 'filmoteka'::regnamespace` даёт `type is not allowed: regnamespace`: `checkTypes` идёт до разбора отношений | безопасно, но по причине не понять, что случилось; то же для `regclass` и `regrole` | отдельное решение, `white-room.md` §4 |
-| 17 | `SELECT g FROM generate_series(1, 3) AS g` | колонка называется по имени функции, модель этого не делает: `column is not allowed: g` | ложный отказ на частой форме | отдельное решение, `white-room.md` §4 |
+| 15 | `FROM (VALUES (1, 2)) v` без списка колонок | колонок не было, поэтому `v.column1` и `ORDER BY column1` отклонялись. Исправлено: `column1`…`columnN` выводятся и для подзапроса, и для кадра блока | PostgreSQL выполняет, теперь и валидатор | `G:«колонка списка значений»`, `G:«сортировка списка значений по своей колонке»` |
+| 16 | Причина отказа называла тип вместо отношения | `SELECT relname FROM pg_class WHERE oid = 'filmoteka.films'::regclass` давал `type is not allowed: regclass`. Исправлено: разбор блока идёт раньше проверки типов | причина называет то, что запрос пытался прочитать | `G:«приведение к regclass не заслоняет каталог»` |
+| 17 | `SELECT g FROM generate_series(1, 3) AS g` | колонка называлась по имени функции: `column is not allowed: g`. Исправлено: у функции с псевдонимом и без списка колонок колонка называется псевдонимом; с `WITH ORDINALITY` переименование идёт до добавления `ordinality` | PostgreSQL выполняет, теперь и валидатор | `G:«колонка ряда под псевдонимом»`, `G:«колонка ряда с номером строки»` |
+| 18 | `SELECT ... LIMIT 0` | ноль заменялся потолком: `LIMIT 0` давал до 100 строк. Исправлено: ноль сохраняется | расхождение с PostgreSQL и со спекой, где замена разрешена только для отсутствующего, нечислового и слишком большого предела | `G:«предел в ноль строк»` |
 
 ## 7. Пробелы в тестах
 
@@ -451,9 +453,10 @@
 Закрыто тестами: `FILTER`, `TABLESAMPLE`, `FETCH ... WITH TIES`, `LIMIT ALL`, `DISTINCT ON`,
 `SIMILAR TO`, `AT TIME ZONE`, `COLLATE`, `LIKE ... ESCAPE`, `TABLE t`, `NATURAL JOIN`,
 дубль имени в `FROM`, `USING (...) AS j`, `OVER w` без объявления,
-`ONLY t`, `MATERIALIZED`, `ROWS FROM`, `VALUES` с именами колонок, блокировка в ветви
-объединения, `SELECT INTO` в подзапросе и в ветви объединения, `SEARCH`/`CYCLE`,
-рекурсивный `WITH` внутри нерекурсивного, шаг и границы `generate_series`.
+`ONLY t`, `MATERIALIZED`, `ROWS FROM`, `VALUES` с именами колонок и его сортировка по
+`columnN`, колонка ряда с `WITH ORDINALITY`, `LIMIT 0`, блокировка в ветви объединения, `SELECT INTO` в подзапросе и в ветви объединения, `SEARCH`/`CYCLE`,
+рекурсивный `WITH` внутри нерекурсивного, шаг и границы `generate_series`, колонка
+списка значений и колонка ряда под псевдонимом, причина отказа при приведении к `regclass`.
 
 ## 8. Источники и как обновлять
 
@@ -495,7 +498,7 @@
 тестовым каталогом (`api.films`, `api.reviews`, `api.users`, `api.collections`)
 и потолком 100 строк. `PASS` означает, что запрос дошёл до СУБД, `REFUSE` — что
 валидатор отказал; в колонке «причина» стоит `err.Error()` без текста запроса.
-Итог: 86 прошло, 34 отклонено.
+Итог: 87 прошло, 33 отклонено.
 
 | № | Запрос | Итог | Причина |
 |---|---|---|---|
@@ -513,7 +516,7 @@
 | 12 | `SELECT count(*) FROM api.films WHERE release_year BETWEEN 1990 AND 2000` | PASS |  |
 | 13 | `SELECT count(*) FROM api.films WHERE title LIKE 'A%'` | PASS |  |
 | 14 | `SELECT count(*) FROM api.films WHERE title ILIKE 'a%'` | PASS |  |
-| 15 | `SELECT count(*) FROM api.films WHERE title SIMILAR TO 'A%'` | PASS | |
+| 15 | `SELECT count(*) FROM api.films WHERE title SIMILAR TO 'A%'` | PASS |  |
 | 16 | `SELECT count(*) FROM api.films WHERE title ~ '^A'` | PASS |  |
 | 17 | `SELECT count(*) FROM api.films WHERE title !~* '^a'` | PASS |  |
 | 18 | `SELECT count(*) FROM api.films WHERE release_year IN (1990, 1991)` | PASS |  |
@@ -573,7 +576,7 @@
 | 72 | `SELECT 'api.films'::regclass` | REFUSE | type is not allowed: regclass |
 | 73 | `SELECT CAST(release_year AS numeric(4,1)) FROM api.films` | PASS |  |
 | 74 | `SELECT '2020-01-01'::date` | PASS |  |
-| 75 | `SELECT created_at AT TIME ZONE 'UTC' FROM api.reviews` | PASS | |
+| 75 | `SELECT created_at AT TIME ZONE 'UTC' FROM api.reviews` | PASS |  |
 | 76 | `SELECT title COLLATE "C" FROM api.films` | REFUSE | construct is not allowed: collate_clause |
 | 77 | `SELECT title FROM api.films ORDER BY title COLLATE "C"` | REFUSE | construct is not allowed: collate_clause |
 | 78 | `SELECT * FROM (VALUES (1),(2)) AS v(n)` | PASS |  |
@@ -588,7 +591,7 @@
 | 87 | `SELECT title FROM api.films WHERE release_year > 1990 AND (duration_min < 100 OR age_rating = '18+')` | PASS |  |
 | 88 | `SELECT title FROM api.films WHERE NOT is_public FROM api.collections` | REFUSE | sql could not be parsed: syntax error at or near "FROM" |
 | 89 | `SELECT count(*) FROM api.collections WHERE NOT is_public` | PASS |  |
-| 90 | `\| ' (' \|\| release_year \|\| ')' FROM api.films` | REFUSE | sql could not be parsed: syntax error at or near "\" |
+| 90 | `\| ' (' \|\| release_year \|\| ')' FROM api.films` | PASS |  |
 | 91 | `SELECT greatest(score, 5), least(score, 1), nullif(score, 0) FROM api.reviews` | PASS |  |
 | 92 | `SELECT title FROM api.films ORDER BY 1 DESC` | PASS |  |
 | 93 | `SELECT title AS t FROM api.films ORDER BY t` | PASS |  |

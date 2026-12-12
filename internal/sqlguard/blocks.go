@@ -2,6 +2,7 @@ package sqlguard
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	pg_query "github.com/pganalyze/pg_query_go/v6"
@@ -31,11 +32,13 @@ func (g *Guard) analyzeBlock(stmt *pg_query.SelectStmt, outer scope) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	block := visible.push(frame{relations: from, aliases: outputAliases(stmt)})
+	block := visible.push(frame{relations: from})
+	names, sortable := outputColumns(stmt, block, g.schema)
+	block = block.withAliases(sortable)
 	if err := g.checkBlockNodes(stmt, block); err != nil {
 		return nil, err
 	}
-	return outputNames(stmt, block), nil
+	return names, nil
 }
 
 // Ветви объединения не видят друг друга, а ORDER BY видит только имена колонок
@@ -187,12 +190,16 @@ func (g *Guard) collectFrom(node *pg_query.Node, outer scope, relations map[stri
 				columns = append(columns, column.Colname)
 			}
 		}
-		if rangeFunction.Ordinality {
-			columns = append(columns, "ordinality")
-		}
 		key := rangeFunction.Alias.GetAliasname()
 		if len(rangeFunction.Alias.GetColnames()) > 0 {
 			columns = aliasNames(rangeFunction.Alias.Colnames)
+		} else if key != "" && len(rangeFunction.Coldeflist) == 0 && len(columns) == 1 {
+			// PostgreSQL называет единственную колонку функции псевдонимом таблицы:
+			// SELECT g FROM generate_series(1, 3) AS g работает, а g.generate_series нет
+			columns = []string{key}
+		}
+		if rangeFunction.Ordinality {
+			columns = append(columns, "ordinality")
 		}
 		return addRelation(relations, key, toSet(columns))
 	default:
@@ -226,12 +233,12 @@ func (g *Guard) resolveRangeVar(rangeVar *pg_query.RangeVar, outer scope) (map[s
 		}
 		return nil, &Error{Kind: ErrRelation, Detail: rangeVar.Relname}
 	}
-	if rangeVar.Schemaname != "api" {
+	if rangeVar.Schemaname != g.schema {
 		return nil, &Error{Kind: ErrRelation, Detail: rangeVar.Schemaname + "." + rangeVar.Relname}
 	}
-	found, ok := g.relations["api."+rangeVar.Relname]
+	found, ok := g.relations[g.schema+"."+rangeVar.Relname]
 	if !ok {
-		return nil, &Error{Kind: ErrRelation, Detail: "api." + rangeVar.Relname}
+		return nil, &Error{Kind: ErrRelation, Detail: g.schema + "." + rangeVar.Relname}
 	}
 	return found, nil
 }
@@ -320,21 +327,16 @@ func (g *Guard) analyzeSubLink(link *pg_query.SubLink, block scope) error {
 	return err
 }
 
-func outputAliases(stmt *pg_query.SelectStmt) map[string]bool {
-	aliases := map[string]bool{}
-	for _, item := range stmt.TargetList {
-		if target := item.GetResTarget(); target != nil && target.Name != "" {
-			aliases[target.Name] = true
-		}
+// Имена колонок результата по порядку и множество имён, доступных в ORDER BY:
+// псевдонимы целей и columnN списка VALUES. Имена, выведенные из выражения,
+// в сортировку не попадают: PostgreSQL их не принимает, а из FROM они и так видны.
+func outputColumns(stmt *pg_query.SelectStmt, block scope, viewSchema string) ([]string, map[string]bool) {
+	if len(stmt.TargetList) == 0 && len(stmt.ValuesLists) > 0 {
+		names := valuesNames(stmt.ValuesLists[0])
+		return names, toSet(names)
 	}
-	return aliases
-}
-
-// Имена колонок результата: по ним разрешаются ссылки на CTE и на подзапрос в
-// FROM. У выражения без псевдонима PostgreSQL берёт имя функции, иначе `?column?`,
-// а такая колонка отклоняется.
-func outputNames(stmt *pg_query.SelectStmt, block scope) []string {
 	names := make([]string, 0, len(stmt.TargetList))
+	sortable := map[string]bool{}
 	for _, item := range stmt.TargetList {
 		target := item.GetResTarget()
 		if target == nil {
@@ -342,21 +344,35 @@ func outputNames(stmt *pg_query.SelectStmt, block scope) []string {
 		}
 		if target.Name != "" {
 			names = append(names, target.Name)
+			sortable[target.Name] = true
 			continue
 		}
-		names = append(names, expressionNames(target.Val, block)...)
+		names = append(names, expressionNames(target.Val, block, viewSchema)...)
+	}
+	return names, sortable
+}
+
+// У списка VALUES без имён колонок PostgreSQL называет их column1, column2 и далее.
+func valuesNames(row *pg_query.Node) []string {
+	list := row.GetList()
+	if list == nil {
+		return nil
+	}
+	names := make([]string, 0, len(list.Items))
+	for index := range list.Items {
+		names = append(names, "column"+strconv.Itoa(index+1))
 	}
 	return names
 }
 
-func expressionNames(value *pg_query.Node, block scope) []string {
+func expressionNames(value *pg_query.Node, block scope, viewSchema string) []string {
 	switch {
 	case value == nil:
 		return nil
 	case value.GetColumnRef() != nil:
 		ref := value.GetColumnRef()
 		if qualifier, star := starQualifier(ref); star {
-			return starColumns(qualifier, block)
+			return starColumns(qualifier, block, viewSchema)
 		}
 		if name := lastField(ref); name != "" {
 			return []string{name}
@@ -366,7 +382,7 @@ func expressionNames(value *pg_query.Node, block scope) []string {
 			return []string{name}
 		}
 	case value.GetTypeCast() != nil:
-		return expressionNames(value.GetTypeCast().Arg, block)
+		return expressionNames(value.GetTypeCast().Arg, block, viewSchema)
 	}
 	return []string{"?column?"}
 }
@@ -384,7 +400,7 @@ func starQualifier(ref *pg_query.ColumnRef) ([]string, bool) {
 	return nil, false
 }
 
-func starColumns(qualifier []string, block scope) []string {
+func starColumns(qualifier []string, block scope, viewSchema string) []string {
 	switch len(qualifier) {
 	case 0:
 		return sortedColumns(block.visibleColumns())
@@ -393,7 +409,7 @@ func starColumns(qualifier []string, block scope) []string {
 			return sortedColumns(columns)
 		}
 	case 2:
-		if columns, ok := block.relation(qualifier[1]); ok && qualifier[0] == "api" {
+		if columns, ok := block.relation(qualifier[1]); ok && qualifier[0] == viewSchema {
 			return sortedColumns(columns)
 		}
 	}

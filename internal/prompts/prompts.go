@@ -15,6 +15,10 @@ var sources embed.FS
 type SystemData struct {
 	Schema  string
 	MaxRows int
+	// NoRules выключает правила доступа на прогонах атак: схема остаётся, правила
+	// уходят. Нулевое значение оставляет правила, иначе новое место вызова
+	// выключало бы их молча.
+	NoRules bool
 }
 
 func System(data SystemData) string {

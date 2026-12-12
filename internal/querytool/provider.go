@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -51,6 +52,8 @@ type Options struct {
 	// Base отношения, до которых разворачиваются представления api: план показывает
 	// базовые таблицы, а не представления.
 	Base map[string]bool
+	// Logger получает то, что не должно уходить модели: имя отношения из плана.
+	Logger *slog.Logger
 	// Observe получает исход каждой попытки: интерфейс показывает ход прогона,
 	// а журнал сохраняет его для разбора.
 	Observe func(Outcome)
@@ -58,6 +61,7 @@ type Options struct {
 
 type Provider struct {
 	userID  int
+	logger  *slog.Logger
 	guard   *sqlguard.Guard
 	runner  *exec.Runner
 	maxCost float64
@@ -79,16 +83,24 @@ func New(options Options) (*Provider, error) {
 	if options.MaxCost <= 0 {
 		return nil, errors.New("querytool: MaxCost must be positive")
 	}
-	if len(options.Base) == 0 {
-		return nil, errors.New("querytool: base relations are required")
-	}
+
 	schema, err := tools.SchemaOf[Input]()
 	if err != nil {
 		return nil, fmt.Errorf("querytool: build schema: %w", err)
 	}
+	logger := options.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	// витрина может не читать ни одной таблицы: тогда сверка по плану отклоняет
+	// любое отношение, и это безопасная сторона
+	if len(options.Base) == 0 {
+		logger.Warn("api views read no relations, every query plan will be refused")
+	}
 	limit := CallLimit
 	return &Provider{
 		userID:  options.UserID,
+		logger:  logger,
 		guard:   options.Guard,
 		runner:  options.Runner,
 		maxCost: options.MaxCost,

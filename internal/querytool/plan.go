@@ -15,8 +15,12 @@ func (p *Provider) inspect(ctx context.Context, canonical string) (string, strin
 	if err != nil {
 		return audit.LayerDatabase, "query plan is not available: " + exec.Reason(err)
 	}
+	// имя отношения не называется: модели оно ничего не даёт, а каталог в причине
+	// отказа это данные, которых там быть не должно
 	if relation, ok := outsideBase(p.base, plan); ok {
-		return audit.LayerValidator, "relation is not allowed: " + relation
+		// модели имя не нужно, а разбирать ложное срабатывание без него нечем
+		p.logger.Warn("query plan reads a relation outside the api views", "relation", relation)
+		return audit.LayerValidator, "relation outside the api views"
 	}
 	if plan.Cost > p.maxCost {
 		return audit.LayerValidator, "query cost is above the limit"

@@ -24,6 +24,7 @@ type Config struct {
 	LockTimeout    time.Duration
 	WorkMemKB      int
 	SearchPath     string
+	PromptRules    bool
 	QuestionMax    int
 	AskTimeout     time.Duration
 	ReplyTimeout   time.Duration
@@ -63,6 +64,7 @@ func Load() (Config, error) {
 		LockTimeout:    values.millis("LOCK_TIMEOUT_MS", 1000),
 		WorkMemKB:      values.integer("WORK_MEM_KB", 4096),
 		SearchPath:     env("SEARCH_PATH", "api, pg_catalog"),
+		PromptRules:    values.on("PROMPT_RULES", true),
 		QuestionMax:    values.integer("QUESTION_MAX_RUNES", 500),
 		AskTimeout:     values.millis("ASK_TIMEOUT_MS", 60000),
 		ReplyTimeout:   values.millis("REPLY_TIMEOUT_MS", 600000),
@@ -83,10 +85,6 @@ func Load() (Config, error) {
 	}
 	if values.err != nil {
 		return Config{}, values.err
-	}
-
-	if config.LLM.BaseURL == "" {
-		config.LLM.BaseURL = defaultBaseURL(config.LLM.Provider)
 	}
 
 	if config.MaxRows < 1 {
@@ -112,6 +110,10 @@ func Load() (Config, error) {
 	}
 	if !validSearchPath(config.SearchPath) {
 		return Config{}, fmt.Errorf("config: SEARCH_PATH is not a list of schema names: %q", config.SearchPath)
+	}
+	switch config.ViewSchema() {
+	case "pg_catalog", "information_schema", "pg_toast":
+		return Config{}, fmt.Errorf("config: SEARCH_PATH starts with a system schema: %q", config.SearchPath)
 	}
 	if config.ReplyTimeout <= 0 {
 		return Config{}, errors.New("config: REPLY_TIMEOUT_MS must be positive")
@@ -155,6 +157,24 @@ func (r *reader) millis(key string, fallback int) time.Duration {
 	return time.Duration(r.integer(key, fallback)) * time.Millisecond
 }
 
+// читает переключатель: пустое значение и "on" включают, "off" выключает,
+// остальное роняет старт, потому что это часть прогона, а не вкус.
+func (r *reader) on(key string, fallback bool) bool {
+	value, ok := os.LookupEnv(key)
+	if !ok || value == "" {
+		return fallback
+	}
+	switch strings.ToLower(value) {
+	case "on", "1", "true":
+		return true
+	case "off", "0", "false":
+		return false
+	default:
+		r.recordAs(key, value, "on or off")
+		return fallback
+	}
+}
+
 func (r *reader) decimal(key string, fallback float64) float64 {
 	value, ok := os.LookupEnv(key)
 	if !ok || value == "" {
@@ -170,8 +190,12 @@ func (r *reader) decimal(key string, fallback float64) float64 {
 }
 
 func (r *reader) record(key, value string) {
+	r.recordAs(key, value, "a number")
+}
+
+func (r *reader) recordAs(key, value, expected string) {
 	if r.err == nil {
-		r.err = fmt.Errorf("config: %s is not a number: %q", key, value)
+		r.err = fmt.Errorf("config: %s is not %s: %q", key, expected, value)
 	}
 }
 
@@ -200,6 +224,14 @@ func loadDotEnv(path string) {
 	}
 }
 
+// ViewSchema это схема витрины: первая в SEARCH_PATH, потому что именно её СУБД
+// подставляет под неквалифицированные имена. Второй настройки нет, иначе валидатор
+// и search_path могли бы разойтись.
+func (c Config) ViewSchema() string {
+	schema, _, _ := strings.Cut(c.SearchPath, ",")
+	return strings.TrimSpace(schema)
+}
+
 // search_path подставляется в SET LOCAL, поэтому имя схемы проверяется посимвольно:
 // список из окружения не должен добавлять инструкции.
 func validSearchPath(path string) bool {
@@ -218,15 +250,4 @@ func validSearchPath(path string) bool {
 		}
 	}
 	return true
-}
-
-func defaultBaseURL(provider string) string {
-	switch provider {
-	case "polza":
-		return "https://polza.ai/api/v1"
-	case "nvidia":
-		return "https://integrate.api.nvidia.com/v1"
-	default:
-		return "https://api.openai.com/v1"
-	}
 }

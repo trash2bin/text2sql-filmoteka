@@ -2,28 +2,19 @@ package catalog
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Представление разворачивается в те отношения, которые читает его определение.
-const dependenciesQuery = `
-SELECT vn.nspname, vc.relname, rn.nspname, rc.relname
-FROM pg_rewrite r
-JOIN pg_class vc ON vc.oid = r.ev_class
-JOIN pg_namespace vn ON vn.oid = vc.relnamespace
-JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
-                AND d.refclassid = 'pg_class'::regclass
-JOIN pg_class rc ON rc.oid = d.refobjid
-JOIN pg_namespace rn ON rn.oid = rc.relnamespace
-WHERE vn.nspname = 'api' AND vc.relkind = 'v' AND rc.oid <> vc.oid
-ORDER BY vn.nspname, vc.relname, rn.nspname, rc.relname`
+//go:embed queries/dependencies.sql
+var dependenciesQuery string
 
 // loadBase разворачивает представления api до отношений, которые увидит план СУБД.
 // Цепочка может идти через другие представления, поэтому обход до неподвижной точки.
-func loadBase(ctx context.Context, pool *pgxpool.Pool) (map[string]bool, error) {
-	rows, err := pool.Query(ctx, dependenciesQuery)
+func loadBase(ctx context.Context, pool *pgxpool.Pool, viewSchema string) (map[string]bool, error) {
+	rows, err := pool.Query(ctx, dependenciesQuery, viewSchema)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: dependencies: %w", err)
 	}
@@ -47,10 +38,9 @@ func loadBase(ctx context.Context, pool *pgxpool.Pool) (map[string]bool, error) 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("catalog: iterate dependencies: %w", err)
 	}
-	if len(roots) == 0 {
-		return nil, fmt.Errorf("catalog: api views read nothing")
-	}
 
+	// Витрина может состоять из представлений без таблиц: тогда плану нечего
+	// сверять, а валидатор работает по Relations.
 	base := make(map[string]bool, len(roots))
 	stack := append([]string(nil), roots...)
 	for len(stack) > 0 {
