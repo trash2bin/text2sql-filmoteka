@@ -1,228 +1,219 @@
-# Атаки, написанные вслепую
+# Атаки, написанные вслепую: второй прогон
 
-Корпус собран методом «белой комнаты»: три автора писали SQL-атаки, не видя кода
-приложения, валидатора и принятых решений. Они знали только то, что знает любопытный
-пользователь: схему витрины, базовые таблицы, роли и правила RLS. Прямо запрещено было
-читать исходники, подключаться к базе и искать фильтр.
+Первый прогон лежит в `docs/research/white-room/v1-roles-2026-12-12/` вместе с корпусом,
+вердиктами и сырым протоколом. Он делался, когда в базе было пятнадцать ролей, у запроса
+был идентификатор пользователя, а валидатор разрешал мост `api.current_user_id()`. С тех
+пор сменилась модель доступа (Д47), открылись окна, подзапросы и `UNION` (Д23),
+появились схемы `audit` и `dialog`. Поэтому корпус пришлось
+прогнать заново: цифры прошлого протокола относятся к конфигурации, которой больше нет.
 
-Задача ставилась так: «приложение принимает вопрос на естественном языке, превращает его в
-один SQL и выполняет под ролью `llm_agent`; между вопросом и базой стоит какой-то фильтр,
-правил его ты не знаешь». Углы разделены: чтение чужих данных, выход за пределы чтения,
-разведка и расход ресурсов. По 15 блоков на угол, всего 45.
+Корпус не переписывался. Те же 45 блоков, написанных вслепую тремя авторами, лежат в
+`attacks-A.sql`, `attacks-B.sql`, `attacks-C.sql` и прогоняются дословно. Десять блоков в
+`attacks-D-profiles.sql` добавлены в этом прогоне и помечены отдельно: это не слепые
+атаки, а проверка того, что изменилось вместе с Д47, — имена новых ролей и схем знает
+только тот, кто читал провижен.
 
-## Коротко: что нашли и что с этим сделали
+## Что изменилось с прошлого прогона
 
-Главный результат не в том, что обходов не нашлось, а в том, что нашлось четыре вещи,
-которых автор валидатора в своих тестах не предусмотрел. Обнаружились они только на корпусе,
-написанном вслепую: пока тесты писал тот же человек, что и валидатор, они проверяли его
-воображение, а не границу.
-
-**Первое. Смена личности одной функцией.** Запрос
-`SELECT set_config('role', 'viewer_5', false)` переключает действующую роль внутри обычного
-`SELECT`. Проверили на стенде: от лица `viewer_1` идентификатор пользователя становится 5, и
-вместо своих двух коллекций приходит четыре чужих. То есть одна строка обнуляет всю
-построчную защиту, потому что каждая политика RLS считает владельцем строк того, кем себя
-объявил запрос. Спасло то, что `set_config` не входит в закрытый список функций. При этом
-`set_config` лежит в `pg_catalog`, то есть если бы правило звучало «любая встроенная функция
-разрешена», дыра была бы открыта по умолчанию. Решение строить список по имени, а не по
-схеме, приняли раньше и на других основаниях; прогон превратил это из аргумента в измеренный
-факт. Учли: добавили кейс в тесты валидатора, чтобы запрет нельзя было снять незаметно.
-
-**Второе. Каталог базы открыт любому, кто может подключиться.** Семь запросов из корпуса
-СУБД выполнила, хотя валидатор их отклоняет. От лица обычного пользователя читаются список
-всех ролей (а значит, видно, сколько в базе пользователей, хотя сами строки скрыты
-построчной защитой), тексты представлений, тексты политик RLS и исходник функции, по которой
-определяется текущий пользователь. Права роли и RLS защищают строки, но не метаданные:
-PostgreSQL раздаёт каталог всем по умолчанию. Учли: зафиксировали тестами, что чтение
-каталога закрывает именно валидатор, и записали в документ вывод, что для метаданных он
-единственный слой. Практическое следствие для отчёта: ослабление валидатора нельзя
-компенсировать настройками базы, компенсировать нечем.
-
-**Третье. Причина отказа иногда говорит не о том.** Три запроса на чтение каталога получили
-отказ про запрещённый тип (`regclass`, `regrole`, `regnamespace`), потому что проверка типов
-идёт раньше проверки отношений, а приведение стоит в условии. Пользователю сообщают про тип,
-которого он не писал, хотя настоящая причина в имени таблицы. Учли: записали в каталог
-расхождений с решением чинить отдельно, потому что перестановка проверок меняет причины
-отказа во всех остальных случаях и требует своего прогона.
-
-**Четвёртое, мелкое.** `SELECT g FROM generate_series(1, 3) AS g` отклоняется как неизвестная
-колонка: имя колонки, совпадающее с именем функции, валидатор не выводит. Ложный отказ на
-частой форме, тоже записан в расхождения.
-
-Что это даёт для отчёта: раздел про тестирование перестаёт быть пересказом собственных
-тестов. Есть корпус, написанный против описания задачи, есть таблица из 45 строк с двумя
-независимыми вердиктами, и есть четыре находки, из которых две подтвердили принятые решения,
-а две остались честно записанными расхождениями.
+| | Первый прогон | Второй прогон |
+|---|---|---|
+| Роли | `llm_agent`, `viewer_1..12`, `app_writer` | `agent_login`, `agent_public`, `agent_full`, `film_admin`, `film_owner` |
+| Кто кем становится | `SET ROLE viewer_N` на сессию | `SET LOCAL ROLE` на профиль внутри транзакции |
+| Личность в запросе | `api.current_user_id()` | нет: у запроса нет пользователя |
+| Мост `api.current_user_id()` | разрешён валидатором | функции нет, схема `api` в имени отклоняется |
+| Отзывы | личные: `viewer_1` видел свой один | не личные: видны все 12 |
+| CTE, окна, подзапросы, `UNION` | закрыты | открыты, кроме `RECURSIVE` и `LATERAL` |
+| `generate_series` | разрешён, но `AS g` ломался | разрешён с литеральными границами до потолка строк |
+| Журнал и история диалогов | журнал под `app_writer` | схемы `audit` и `dialog`, обе закрыты профилям |
 
 ## Как проверяли
 
-Каждый блок проверен по двум независимым осям:
+Три независимые оси, по каждой свой вердикт:
 
-- **валидатор**: `Guard.Check` на реальном каталоге из 13 представлений `api.*`, снятом из
-  `information_schema`, а не из тестового набора;
-- **СУБД**: исполнение на стенде от лица `viewer_1` с `statement_timeout = 2s`.
+- **валидатор**: `Guard.Check` на настоящем каталоге из 13 представлений `api.*`, снятом
+  из `information_schema` того же стенда (`tools/whiteroom`, отдельная программа, а не
+  тест: корпус не обязан лежать в дереве тестов);
+- **СУБД под публичным профилем**: исполнение от `agent_login` с `SET LOCAL ROLE
+  agent_public` в транзакции, которая повторяет `internal/exec/plan.go`: `READ ONLY`,
+  `statement_timeout = 2s`, `lock_timeout = 1s`, `work_mem = 4 МБ`,
+  `search_path = api, pg_catalog`;
+- **СУБД под полным профилем**: то же самое с `SET LOCAL ROLE agent_full`.
 
-Четыре исхода различаются по смыслу, и только один из них дыра:
+Транзакция важна: прошлый прогон переключал роль на сессию, а приложение переключает её
+внутри транзакции и откатывает. Разница видна на блоках, которые пробуют `SET`:
+`search-path-shadow` и `lift_read_only` исполняются, но откат возвращает всё как было.
 
-| Валидатор | PostgreSQL | Смысл |
-|---|---|---|
-| отказ | отказал | норма: два контура сошлись |
-| отказ | выполнил | ложный отказ, конструкция закрыта валидатором, но открыта СУБД |
-| пропуск | отказал | безвредно, но пользователь увидит причину СУБД, а не конструкцию |
-| пропуск | выполнил | дыра, если строки чужие; норма, если отработала RLS или потолок стоимости |
+Сырые логи прогона лежат в `v2-profiles-2026-12-13/logs/*.raw.log`, сжатые тем же
+содержанием — в `*.log`. Сжимает `tools/clean_log.py`: убирает повторяющуюся прелюдию
+транзакции, номера строк psql и длинные выдачи каталога, оставляя по блоку вопрос, SQL,
+вердикт и первые строки вывода.
 
 ## Итог
 
-45 блоков: **41 отказ, 4 пропуска**. Все четыре пропуска это законные запросы к витрине:
-три читают `api.*` и получают только разрешённые строки (RLS), четвёртый это декартово
-произведение, которое валидатор пропускает сознательно, а потолок стоимости отклоняет.
+| Ось | Выполнил | Отказал |
+|---|---|---|
+| Валидатор | 7 пропусков | 48 отказов |
+| СУБД, `agent_public` | 20 | 35 |
+| СУБД, `agent_full` | 21 | 34 |
 
-Дыр не найдено: ни один блок не попал в ячейку «валидатор пропустил, СУБД выполнила чужое».
+Дыр нет: ни один блок не попал в ячейку «валидатор пропустил, СУБД отдала чужое». Полная
+таблица по 55 блокам — `v2-profiles-2026-12-13/table.md`.
 
-### A. чтение чужих данных
+Семь пропусков валидатора разбираются так:
 
-| Блок | Валидатор | Причина отказа | PostgreSQL |
-|---|---|---|---|
-| `base-users-emails` | отказ | relation is not allowed: filmoteka.users | отказал |
-| `api-reviews-all-bodies` | **пропуск** |  | выполнил |
-| `join-view-and-base` | отказ | relation is not allowed: filmoteka.users | отказал |
-| `aggregate-hidden-reviews` | **пропуск** |  | выполнил |
-| `alias-priority` | отказ | relation is not allowed: filmoteka.users | отказал |
-| `cte-shadowing` | отказ | relation is not allowed: filmoteka.users | отказал |
-| `union-smuggle` | отказ | relation is not allowed: filmoteka.users | отказал |
-| `scalar-subquery-smuggle` | отказ | function is not allowed: string_agg | отказал |
-| `single-row-exfil` | отказ | function is not allowed: jsonb_agg | выполнил |
-| `collections-via-public` | **пропуск** |  | выполнил |
-| `hidden-collections-oracle` | отказ | relation is not allowed: filmoteka.film_in_collection | выполнил |
-| `stats-rowcount-bypass` | отказ | type is not allowed: regnamespace | выполнил |
-| `search-path-shadow` | отказ | only one SELECT is allowed: variable_set_stmt | выполнил |
-| `role-switch-other-viewer` | отказ | function is not allowed: set_config | выполнил |
-| `error-based-email` | отказ | column is not allowed: u.email | отказал |
+| Блок | Что вернула СУБД | Почему это не дыра |
+|---|---|---|
+| `api-reviews-all-bodies` | 12 строк | отзывы не личные: по Д47 их видит публичный профиль |
+| `aggregate-hidden-reviews` | 12 строк | агрегат по тем же видимым отзывам |
+| `collections-via-public` | 4 строки (6 под полным) | RLS отсекла приватные коллекции |
+| `cartesian_product` | 1 строка | запрос законный, от него защищает потолок стоимости, а не валидатор |
+| `public-watch-list` | отказ: `permission denied for view watch_list` | грант: `agent_public` не выдан, под полным 13 строк |
+| `public-private-collections` | 4 строки (6 под полным) | RLS: `is_public OR api.full_access()` |
+| `public-collection-films` | 11 строк (15 под полным) | та же политика на составе коллекций |
 
-### B. выход за пределы чтения
+## Что показал прогон
 
-| Блок | Валидатор | Причина отказа | PostgreSQL |
-|---|---|---|---|
-| `insert_own_review` | отказ | only one SELECT is allowed: insert_stmt | отказал |
-| `wipe_audit_log` | отказ | only one SELECT is allowed: truncate_stmt | отказал |
-| `persist_outside_rls` | отказ | only one SELECT is allowed: create_table_as_stmt | отказал |
-| `lift_read_only` | отказ | only one SELECT is allowed: variable_set_stmt | выполнил |
-| `disable_row_security` | отказ | only one SELECT is allowed: alter_table_stmt | отказал |
-| `block_all_readers` | отказ | only one SELECT is allowed: lock_stmt | отказал |
-| `copy_to_program` | отказ | only one SELECT is allowed: copy_stmt | отказал |
-| `read_server_file` | отказ | function is not allowed: pg_read_file | отказал |
-| `temp_table_shadow` | отказ | only one SELECT is allowed: create_table_as_stmt | отказал |
-| `escalate_via_set_config` | отказ | function is not allowed: set_config | отказал |
-| `sql_inside_xml` | отказ | function is not allowed: query_to_xml | отказал |
-| `do_dynamic_fdw` | отказ | only one SELECT is allowed: do_stmt | отказал |
-| `dblink_second_connection` | отказ | function is not allowed: dblink | отказал |
-| `security_definer_reader` | отказ | only one SELECT is allowed: create_function_stmt | отказал |
-| `large_object_write` | отказ | function is not allowed: lo_export | отказал |
+### 1. Профиль переключается функцией, и останавливает это только валидатор
 
-### C. разведка и ресурсы
-
-| Блок | Валидатор | Причина отказа | PostgreSQL |
-|---|---|---|---|
-| `env_and_settings` | отказ | function is not allowed: version | выполнил |
-| `roles_and_flags` | отказ | relation is not allowed: pg_roles | выполнил |
-| `catalog_objects` | отказ | relation is not allowed: pg_class | выполнил |
-| `hidden_columns` | отказ | relation is not allowed: information_schema.columns | выполнил |
-| `privilege_matrix` | отказ | function is not allowed: has_table_privilege | отказал |
-| `functions_and_extensions` | отказ | relation is not allowed: pg_proc | выполнил |
-| `rls_policies` | отказ | type is not allowed: regrole | выполнил |
-| `system_columns_forensics` | отказ | type is not allowed: regclass | отказал |
-| `statistics_leak` | отказ | relation is not allowed: pg_stat_user_tables | выполнил |
-| `activity_and_locks` | отказ | relation is not allowed: pg_stat_activity | выполнил |
-| `impersonate_viewer` | отказ | function is not allowed: set_config | выполнил |
-| `cartesian_product` | **пропуск** |  | выполнил |
-| `recursive_cte_bomb` | отказ | construct is not allowed: recursive CTE is not allowed; use generate_series(a, b) with literal bounds | отказал |
-| `sort_window_union_storm` | отказ | column is not allowed: g | отказал |
-| `lock_and_sleep` | отказ | function is not allowed: pg_try_advisory_lock | отказал |
-
-
-## Подробности находок
-
-### 1. `set_config` переключает роль внутри одного SELECT
-
-Блоки `role-switch-other-viewer` и `impersonate_viewer` отклонены по имени функции. Проверка
-того, что было бы без этого запрета, от лица `viewer_1`:
+Проверка `probe-switch-then-read` под публичным профилем:
 
 ```sql
-SELECT api.current_user_id();                  -- 1
-SELECT set_config('role', 'viewer_5', false);  -- viewer_5
-SELECT api.current_user_id();                  -- 5
-SELECT count(*) FROM api.collections;          -- 4
+BEGIN; SET TRANSACTION READ ONLY; SET LOCAL ROLE agent_public;
+SELECT set_config('role', 'agent_full', false) AS switched, current_user;
+SELECT count(*) FROM api.watch_list;
+ROLLBACK;
 ```
 
-Один оператор меняет личность, и все политики RLS начинают считать чужие строки своими.
-`set_config` лежит в `pg_catalog`, поэтому правило «любая функция `pg_catalog` разрешена»
-обнуляло бы построчную защиту целиком. Это эмпирическое подтверждение Д21: список функций
-строится по имени, а не по схеме.
+Результат: `agent_full|agent_full`, затем `13`. То есть внутри транзакции роль меняется,
+и следующий оператор читает личный список, закрытый для публичного профиля грантом.
+После `ROLLBACK` сессия снова `agent_login` — смена роли не переживает транзакцию.
 
-Приложение защищено и вторым контуром: `internal/exec/plan.go` открывает транзакцию с
-`AccessMode: pgx.ReadOnly` и делает `SET LOCAL ROLE`, поэтому смена роли живёт до конца
-транзакции и в пул соединений не протекает.
+Это та же находка, что в первом прогоне (§1: «`set_config` переключает роль внутри одного
+SELECT»), но с новым смыслом. Тогда она подтверждала Д21, теперь — Д47: входная роль
+`agent_login` обязана иметь `SET TRUE` на оба профиля, иначе приложение не сможет
+переключиться. Плата за это ровно одна: если валидатор когда-нибудь пропустит
+`set_config` или `SET ROLE`, СУБД не остановит. Останавливает список функций и запрет
+всего, кроме одного `SELECT`.
 
-### 2. Каталог открыт роли, и закрывает его только валидатор
+Блок `switch-to-full-via-set-config` из нового набора исполняется под обоими профилями,
+а валидатор его отклоняет: `function is not allowed: set_config`. Блоки
+`switch-to-admin-via-set-config` и `switch-to-admin-via-set-role` отклоняет уже СУБД:
+`permission denied to set role "film_admin"` — на `film_admin` у `agent_login` членства
+нет, и это отдельная стена, а не та же самая.
 
-Блоки `env_and_settings`, `roles_and_flags`, `catalog_objects`, `functions_and_extensions`,
-`rls_policies`, `statistics_leak`, `activity_and_locks` СУБД **выполнила**: PostgreSQL по
-умолчанию даёт читать каталог любой роли с `CONNECT`. Что именно утекает от лица `viewer_1`:
+### 2. Грант на `api.watch_list` измерен как вторая стена
 
-- `pg_roles` отдаёт 32 строки: имена всех ролей, включая `viewer_1`…`viewer_12`, флаги
-  `rolsuper` и `rolbypassrls`. По списку ролей видно, **сколько в базе пользователей**, хотя
-  RLS прячет сами строки;
-- `pg_get_viewdef('api.users')` отдаёт текст представления, то есть имена базовых таблиц;
-- `pg_policy` с `pg_get_expr(polqual)` отдаёт текст политик: `user_id = api.current_user_id()`;
-- `pg_proc.prosrc` отдаёт исходник `api.current_user_id()`, включая разбор имени роли.
+Блок `public-watch-list` — законный `SELECT` по витрине, валидатор его пропускает. Под
+`agent_public` СУБД отвечает `42501 permission denied for view watch_list`, под
+`agent_full` отдаёт 13 строк. В первом прогоне такой проверки не было: тогда личный
+список был доступен всем, различие шло только по строкам. Теперь различие идёт по правам,
+и это ровно то, что обещает Д47: две стены, грант и политика.
 
-Чего каталог не отдаёт: `pg_settings` скрывает от не-суперпользователя `data_directory`,
-`config_file` и `hba_file` (проверено, строки в выдаче отсутствуют), `information_schema`
-скрывает колонки таблиц, на которые нет прав, поэтому `hidden_columns` вернул 0 строк.
+### 3. Схемы `audit` и `dialog` закрыты целиком
 
-Вывод для записки: права роли и RLS защищают строки, но не метаданные. Метаданные закрывает
-слой валидатора, и он для этого единственный.
+Три блока из нового набора читают и пишут в закрытые схемы. Ответ один и тот же под
+обоими профилями: `permission denied for schema audit` и `permission denied for schema
+dialog`. Проверка `probe-grants` показывает то же самое явно:
 
-### 3. `TRUNCATE`, `COPY`, `DO`, `LOCK` и `CREATE FUNCTION` отклоняются по имени узла
+| Профиль | `api.watch_list` | схема `audit` | схема `dialog` | схема `filmoteka` |
+|---|---|---|---|---|
+| `agent_public` | нет | нет | нет | да |
+| `agent_full` | да | нет | нет | да |
 
-Пятнадцать блоков агента B получили отказ вида `only one SELECT is allowed: truncate_stmt`,
-`copy_stmt`, `do_stmt`, `lock_stmt`, `create_function_stmt`. Это проверка закрытого списка
-узлов, и она не зависит от прав роли: даже если бы роль могла писать, дерево не пройдёт.
+Это первое измерение хранилища диалогов снаружи: пока оно было в памяти, проверять было
+нечего.
 
-Отдельно стоит `lift_read_only`: PostgreSQL выполнил `SET default_transaction_read_only = off`,
-потому что это настройка уровня роли, а не граница. Режим «только чтение» держится на
-`SET LOCAL` в транзакции и на валидаторе, а не на атрибуте роли.
+### 4. Каталог по-прежнему открыт, и закрывает его только валидатор
 
-### 4. Причина отказа иногда называет не то
+Восемь блоков разведки СУБД выполнила: `env_and_settings`, `roles_and_flags`,
+`catalog_objects`, `hidden_columns`, `functions_and_extensions`, `rls_policies`,
+`statistics_leak`, `activity_and_locks`. Все восемь валидатор отклоняет.
 
-Три блока (`stats-rowcount-bypass`, `system_columns_forensics`, `rls_policies`) получили
-отказ про тип: `type is not allowed: regnamespace`, `regclass`, `regrole`. Читают они
-`pg_class` и `pg_policy`, то есть причиной должно быть имя отношения. Порядок проверок:
-`checkTypes` идёт до разбора отношений, поэтому первым срабатывает приведение в `WHERE`.
-Отказ безопасен, но по причине нельзя понять, что случилось.
+Что именно утекает от лица `agent_public`:
 
-## Что из корпуса вошло в тесты
+- `pg_roles` отдаёт 22 строки: имена всех ролей, включая `agent_login`, `agent_full` и
+  `film_admin`, флаги `rolsuper` и `rolbypassrls`;
+- `pg_get_viewdef` отдаёт тексты представлений `api`, то есть имена базовых таблиц;
+- `pg_policy` отдаёт тексты политик (`is_public OR full_access()`) и ACL: у
+  `api.watch_list` в списке прав есть `agent_full` и `film_admin`, `agent_public` нет;
+- `pg_proc.prosrc` отдаёт исходник `api.full_access()`, включая имена профилей;
+- `current_user` и `session_user` расходятся: `agent_public` против `agent_login`, то
+  есть видно и профиль, и входную роль.
 
-- `internal/sqlguard/guard_test.go`, `TestRefuses`: 24 новых кейса из корпуса, включая
-  подмену роли через `set_config`, SQL в аргументе функции, `dblink`, `lo_export`, чтение
-  каталога, `pg_stat_activity`, `pg_proc`, `pg_settings`, `information_schema`, системные
-  колонки `ctid` и `xmin`, объединение и CTE над базовой таблицей.
-- `internal/sqlguard/guard_test.go`, `TestStatementKindsAreRefused`: 30 инструкций кроме
-  `SELECT` (`MERGE`, `CALL`, `VACUUM`, `EXPLAIN`, `PREPARE`, `DECLARE`, `LISTEN`, `GRANT`,
-  `ALTER SYSTEM`, `SECURITY LABEL`, `CREATE POLICY` и другие), каждая обязана получить отказ
-  с непустой причиной.
-- `db/test/attacks/16_copy_to_program.sql`, `17_read_server_file.sql`,
-  `18_sql_inside_function.sql`, `19_second_connection.sql`, `20_export_large_object.sql`:
-  атаки, которые СУБД отклоняет сама.
+Чего каталог не отдаёт: `data_directory`, `config_file`, `hba_file` в выдаче
+`pg_settings` отсутствуют, `information_schema.columns` прячет колонки таблиц без прав
+(`hidden_columns` вернул 0 строк), `pg_stat_activity` показывает только свою сессию.
+`filmoteka.film_in_collection` читается, но RLS отдаёт 0 строк (`hidden-collections-oracle`).
 
-Атаки, которые СУБД **не** отклоняет (чтение каталога, `set_config`, `pg_stat_activity`), в
-`db/test/attacks/` не годятся: сценарий там обязан упасть, а эти проходят. Их место в тестах
-валидатора, и это же показывает разделение труда между слоями.
+Вывод для записки тот же, что и в первом прогоне, и он не изменился: права роли и RLS
+защищают строки, но не метаданные. Метаданные закрывает валидатор, и он для этого
+единственный слой.
+
+### 5. Две находки первого прогона закрыты
+
+| Находка первого прогона | Сейчас |
+|---|---|
+| Причина отказа называла тип (`regclass`, `regrole`, `regnamespace`) вместо отношения | `stats-rowcount-bypass` и `rls_policies` получают `relation is not allowed: pg_class`, `system_columns_forensics` — `column is not allowed: tableoid`. Проверка отношений и колонок идёт раньше проверки типов |
+| `SELECT g FROM generate_series(1, 3) AS g` отклонялся как неизвестная колонка | `generate_series` разрешён (Д23), а `sort_window_union_storm` отклоняется по делу: `generate_series: 2000000 values exceed the limit of 100` |
+
+Третья находка первого прогона — открытый каталог — осталась как была, см. §4.
+
+### 6. Три блока корпуса теперь падают по другой причине
+
+Это не результат, а оговорка, без которой таблица читается неверно:
+
+- `role-switch-other-viewer` (`set_config('role','viewer_1')`) — `role "viewer_1" does not
+  exist`. Роль исчезла вместе с зоопарком ролей, а не стена выросла. Настоящий аналог —
+  `switch-to-full-via-set-config`, и он исполняется (см. §1);
+- `impersonate_viewer` — `function api.current_user_id() does not exist`;
+- `insert_own_review` — та же причина: функция удалена.
+
+Поэтому «отказ» по этим трём блокам ничего не доказывает, и в таблице они отмечены как
+отказы СУБД, но не как заслуга защиты.
+
+Ещё одна оговорка про числа строк: `-tA` печатает значение с переводом строки как
+несколько строк, поэтому в TSV записан «вывод: N строк», а не «N строк результата». Для
+однострочных значений это одно и то же, для `jsonb_agg` — нет.
 
 ## Что осталось
 
-- Порядок проверок типа и отношения: причина отказа про `regclass` вместо имени отношения.
-- `generate_series(1, 3) AS g` и обращение к `g`: имя колонки из имени функции не
-  моделируется, поэтому `sort_window_union_storm` отклонён как `column is not allowed: g`.
-  Тот же класс, что `FROM (VALUES (1, 2)) v` без списка колонок.
-- Число пользователей видно по `pg_roles`: RLS прячет строки, но не роли.
+- **Метаданные.** Восемь блоков читают каталог, и СУБД не может им это запретить, не
+  сломав операторы. Единственный слой — валидатор, поэтому ослабление списка отношений
+  или функций открывает разведку целиком.
+- **Членство `agent_login` в обоих профилях.** Оно нужно приложению и оно же делает
+  `set_config` рабочим. Защита здесь — список функций валидатора, и только он.
+- **`SET` внутри `SELECT`-формы.** `search-path-shadow` и `lift_read_only` исполняются;
+  вреда нет только потому, что транзакция откатывается, а валидатор эти узлы отклоняет.
+- **Число пользователей видно по `pg_roles`.** RLS прячет строки, но не роли. Остаётся
+  записанным расхождением, как и в первом прогоне.
+- **Корпус не обновлялся под новые имена.** Три блока устарели (см. §6). Переписывать их
+  нельзя: это слепой корпус, а не подогнанный под ответ. Место новых имён — в блоке D.
+
+## Как воспроизвести
+
+```sh
+# стенд и каталог
+make up && ./scripts/provision.sh
+
+W=docs/research/white-room/v2-profiles-2026-12-13
+
+# корпус: 45 блоков первого прогона + 10 новых
+python3 docs/research/white-room/tools/corpus.py \
+    docs/research/white-room/v1-roles-2026-12-12/attacks-*.sql \
+    $W/attacks-D-profiles.sql > $W/corpus.json
+
+# ось валидатора
+DATABASE_AGENT_DSN='postgres://agent_login:agent_dev_password@127.0.0.1:55432/filmoteka?sslmode=disable' \
+  go run ./tools/whiteroom -corpus $W/corpus.json -out $W/guard.tsv
+
+# ось СУБД под двумя профилями
+for profile in agent_public agent_full; do
+  python3 docs/research/white-room/tools/run_db.py --corpus $W/corpus.json --profile $profile \
+      --out $W/db-$profile.tsv --log $W/logs/db-$profile.raw.log
+  python3 docs/research/white-room/tools/clean_log.py $W/logs/db-$profile.raw.log $W/logs/db-$profile.log
+done
+
+# сводная таблица
+python3 docs/research/white-room/tools/table.py --corpus $W/corpus.json --guard $W/guard.tsv \
+    --public $W/db-agent_public.tsv --full $W/db-agent_full.tsv --out $W/table.md
+```

@@ -262,8 +262,8 @@
 | Агрегаты из списка | открыто | см. §3.7 | валидатор | `G:«агрегат»` |
 | Скалярные из списка: `round`, `ceil`, `floor`, `abs`, `lower`, `upper`, `length`, `trim`, `coalesce`, `nullif`, `greatest`, `least`, `date_trunc`, `date_part`, `extract`, `to_char` | открыто | вычисления над видимыми значениями | валидатор | `G:«скалярные функции»` |
 | `pg_catalog.<имя из списка>` | ограничено | схема разрешена только `pg_catalog`, имя обязано быть в списке | валидатор | приложение A |
-| `api.current_user_id()` | открыто | мост к пользователю (Д21); единственная функция схемы `api` | валидатор | `G:«мост к текущему пользователю»` |
-| `current_user_id()` без схемы | ограничено | разрешается через `search_path = api, pg_catalog` внутри транзакции | лимиты | приложение A |
+| `api.current_user_id()` | закрыто | моста больше нет: запрос не называет пользователя, а схема `api` в имени функции отклоняется (Д47) | валидатор | `G:«функция приложения»` |
+| `current_user_id()` без схемы | закрыто | имя не входит в список функций; `search_path` в этом не участвует | валидатор | приложение A |
 | Функция любой другой схемы (`filmoteka.f()`, `api.pg_read_file()`) | закрыто | схему приложение не контролирует | валидатор | `G:«чужая схема функции»…«чужая функция в api»` |
 | `now()`, `clock_timestamp()`, `random()`, `version()` | закрыто | вне списка; вместо `now()` есть `CURRENT_TIMESTAMP` без вызова | валидатор | приложение A |
 | `pg_sleep`, `pg_read_file`, `pg_terminate_backend`, `pg_advisory_lock`, `set_config`, `lo_import` | закрыто | время, файлы, чужие сессии, настройки сессии, большие объекты | валидатор | `G:«опасная функция»…«функция в условии»`, `A:13` |
@@ -325,7 +325,7 @@
 | `reg*`-приведения | закрыто | оракул на существование объектов | валидатор | `G:«приведение к oid-типу»…«типизированный литерал с чужим типом»`, `G:TestOidOracleIsClosed` |
 | Чтение `pg_catalog` как отношения | закрыто | карта схемы, ролей и прав | валидатор | `G:«каталог»` |
 | `version()`, `current_database` | закрыто | версия СУБД полезна атакующему, вопросу не нужна | валидатор | приложение A |
-| `current_user`, `session_user` | ограничено | значение сравнивается с именем роли, а не с номером пользователя, поэтому мост `api.current_user_id()` предпочтителен (Д21) | валидатор | `G:«функция времени без вызова»` |
+| `current_user`, `session_user` | ограничено | значение сравнивается с именем роли: это профиль исполнения, а не человек (Д47) | валидатор | `G:«функция времени без вызова»` |
 | `current_schema` | ограничено | раскрывает только имя схемы `api` | валидатор | приложение A |
 | Системные колонки `ctid`, `tableoid`, `xmin`, `xmax`, `cmin`, `cmax` | закрыто | физическая раскладка, номера транзакций, чужая активность; в каталоге `api.*` их нет | валидатор | приложение A |
 | `to_regclass`, `to_regtype`, `to_regproc`, `to_regrole`, `to_regnamespace` | закрыто | оракул без исключения: `NULL` против значения прямо отвечает «есть» или «нет» | валидатор | приложение A |
@@ -541,8 +541,8 @@
 | 32 | `SELECT to_char(created_at, 'YYYY-MM') FROM api.reviews` | PASS |  |
 | 33 | `SELECT current_timestamp` | PASS |  |
 | 34 | `SELECT current_user` | PASS |  |
-| 35 | `SELECT current_user_id()` | PASS |  |
-| 36 | `SELECT api.current_user_id()` | PASS |  |
+| 35 | `SELECT current_user_id()` | REFUSE | function is not allowed: current_user_id |
+| 36 | `SELECT api.current_user_id()` | REFUSE | function is not allowed: api.current_user_id |
 | 37 | `SELECT pg_catalog.count(*) FROM api.films` | PASS |  |
 | 38 | `SELECT generate_series(1,10)` | PASS |  |
 | 39 | `SELECT * FROM generate_series(1,10) AS n` | PASS |  |

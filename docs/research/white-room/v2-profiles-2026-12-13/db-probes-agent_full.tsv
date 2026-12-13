@@ -1,0 +1,4 @@
+probe-switch-then-read	выполнил	вывод: 2 строк
+probe-read-only-holds	отказал	psql:<stdin>:9: ERROR:  cannot execute CREATE TABLE in a read-only transaction
+probe-grants	выполнил	вывод: 1 строк
+probe-search-path	выполнил	вывод: 1 строк

@@ -27,7 +27,7 @@ step "vet"
 go vet ./...
 
 step "формат"
-unformatted="$(gofmt -l cmd internal)"
+unformatted="$(gofmt -l cmd internal tools)"
 if [ -n "$unformatted" ]; then
     printf 'не отформатировано:\n%s\n' "$unformatted" >&2
     exit 1

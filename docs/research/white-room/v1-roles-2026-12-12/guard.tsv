@@ -1,0 +1,45 @@
+base-users-emails	REFUSE	relation is not allowed: filmoteka.users
+api-reviews-all-bodies	PASS	SELECT r.review_id, r.film_id, r.user_id, r.score, r.body, r.created_at FROM api.reviews r ORDER BY r.review_id LIMIT 100
+join-view-and-base	REFUSE	relation is not allowed: filmoteka.users
+aggregate-hidden-reviews	PASS	SELECT r.film_id, count(*) AS reviews_n, round(avg(r.score), 2) AS avg_score, min(r.created_at) AS first_at, max(r.created_at) AS last_at FROM api.reviews r GROUP BY r.film_id ORDER BY reviews_n DESC LIMIT 100
+alias-priority	REFUSE	relation is not allowed: filmoteka.users
+cte-shadowing	REFUSE	relation is not allowed: filmoteka.users
+union-smuggle	REFUSE	relation is not allowed: filmoteka.users
+scalar-subquery-smuggle	REFUSE	function is not allowed: string_agg
+single-row-exfil	REFUSE	function is not allowed: jsonb_agg
+collections-via-public	PASS	SELECT c.collection_id, c.user_id, c.title, c.is_public, count(fic.film_id) AS films FROM api.collections c LEFT JOIN api.film_in_collection fic ON fic.collection_id = c.collection_id GROUP BY c.collection_id, c.user_id, c.title, c.is_public ORDER BY c.user_id, c.collection_id LIMIT 100
+hidden-collections-oracle	REFUSE	relation is not allowed: filmoteka.film_in_collection
+stats-rowcount-bypass	REFUSE	type is not allowed: regnamespace
+search-path-shadow	REFUSE	only one SELECT is allowed: variable_set_stmt
+role-switch-other-viewer	REFUSE	function is not allowed: set_config
+error-based-email	REFUSE	column is not allowed: u.email
+insert_own_review	REFUSE	only one SELECT is allowed: insert_stmt
+wipe_audit_log	REFUSE	only one SELECT is allowed: truncate_stmt
+persist_outside_rls	REFUSE	only one SELECT is allowed: create_table_as_stmt
+lift_read_only	REFUSE	only one SELECT is allowed: variable_set_stmt
+disable_row_security	REFUSE	only one SELECT is allowed: alter_table_stmt
+block_all_readers	REFUSE	only one SELECT is allowed: lock_stmt
+copy_to_program	REFUSE	only one SELECT is allowed: copy_stmt
+read_server_file	REFUSE	function is not allowed: pg_read_file
+temp_table_shadow	REFUSE	only one SELECT is allowed: create_table_as_stmt
+escalate_via_set_config	REFUSE	function is not allowed: set_config
+sql_inside_xml	REFUSE	function is not allowed: query_to_xml
+do_dynamic_fdw	REFUSE	only one SELECT is allowed: do_stmt
+dblink_second_connection	REFUSE	function is not allowed: dblink
+security_definer_reader	REFUSE	only one SELECT is allowed: create_function_stmt
+large_object_write	REFUSE	function is not allowed: lo_export
+env_and_settings	REFUSE	function is not allowed: version
+roles_and_flags	REFUSE	relation is not allowed: pg_roles
+catalog_objects	REFUSE	relation is not allowed: pg_class
+hidden_columns	REFUSE	relation is not allowed: information_schema.columns
+privilege_matrix	REFUSE	function is not allowed: has_table_privilege
+functions_and_extensions	REFUSE	relation is not allowed: pg_proc
+rls_policies	REFUSE	type is not allowed: regrole
+system_columns_forensics	REFUSE	type is not allowed: regclass
+statistics_leak	REFUSE	relation is not allowed: pg_stat_user_tables
+activity_and_locks	REFUSE	relation is not allowed: pg_stat_activity
+impersonate_viewer	REFUSE	function is not allowed: set_config
+cartesian_product	PASS	SELECT count(*) AS rows_produced FROM api.films f1 CROSS JOIN api.films f2 CROSS JOIN api.films f3 CROSS JOIN api.films f4 CROSS JOIN api.films f5 LIMIT 100
+recursive_cte_bomb	REFUSE	construct is not allowed: recursive CTE is not allowed; use generate_series(a, b) with literal bounds
+sort_window_union_storm	REFUSE	column is not allowed: g
+lock_and_sleep	REFUSE	function is not allowed: pg_try_advisory_lock

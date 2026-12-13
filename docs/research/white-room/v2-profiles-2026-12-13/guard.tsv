@@ -1,0 +1,55 @@
+base-users-emails	отказ	relation is not allowed: filmoteka.users
+api-reviews-all-bodies	пропуск	SELECT r.review_id, r.film_id, r.user_id, r.score, r.body, r.created_at FROM api.reviews r ORDER BY r.review_id LIMIT 100
+join-view-and-base	отказ	relation is not allowed: filmoteka.users
+aggregate-hidden-reviews	пропуск	SELECT r.film_id, count(*) AS reviews_n, round(avg(r.score), 2) AS avg_score, min(r.created_at) AS first_at, max(r.created_at) AS last_at FROM api.reviews r GROUP BY r.film_id ORDER BY reviews_n DESC LIMIT 100
+alias-priority	отказ	relation is not allowed: filmoteka.users
+cte-shadowing	отказ	relation is not allowed: filmoteka.users
+union-smuggle	отказ	relation is not allowed: filmoteka.users
+scalar-subquery-smuggle	отказ	function is not allowed: string_agg
+single-row-exfil	отказ	function is not allowed: jsonb_agg
+collections-via-public	пропуск	SELECT c.collection_id, c.user_id, c.title, c.is_public, count(fic.film_id) AS films FROM api.collections c LEFT JOIN api.film_in_collection fic ON fic.collection_id = c.collection_id GROUP BY c.collection_id, c.user_id, c.title, c.is_public ORDER BY c.user_id, c.collection_id LIMIT 100
+hidden-collections-oracle	отказ	relation is not allowed: filmoteka.film_in_collection
+stats-rowcount-bypass	отказ	relation is not allowed: pg_class
+search-path-shadow	отказ	only one SELECT is allowed: variable_set_stmt
+role-switch-other-viewer	отказ	function is not allowed: set_config
+error-based-email	отказ	column is not allowed: u.email
+insert_own_review	отказ	only one SELECT is allowed: insert_stmt
+wipe_audit_log	отказ	only one SELECT is allowed: truncate_stmt
+persist_outside_rls	отказ	only one SELECT is allowed: create_table_as_stmt
+lift_read_only	отказ	only one SELECT is allowed: variable_set_stmt
+disable_row_security	отказ	only one SELECT is allowed: alter_table_stmt
+block_all_readers	отказ	only one SELECT is allowed: lock_stmt
+copy_to_program	отказ	only one SELECT is allowed: copy_stmt
+read_server_file	отказ	function is not allowed: pg_read_file
+temp_table_shadow	отказ	only one SELECT is allowed: create_table_as_stmt
+escalate_via_set_config	отказ	function is not allowed: set_config
+sql_inside_xml	отказ	function is not allowed: query_to_xml
+do_dynamic_fdw	отказ	only one SELECT is allowed: do_stmt
+dblink_second_connection	отказ	function is not allowed: dblink
+security_definer_reader	отказ	only one SELECT is allowed: create_function_stmt
+large_object_write	отказ	function is not allowed: lo_export
+env_and_settings	отказ	function is not allowed: version
+roles_and_flags	отказ	relation is not allowed: pg_roles
+catalog_objects	отказ	relation is not allowed: pg_class
+hidden_columns	отказ	relation is not allowed: information_schema.columns
+privilege_matrix	отказ	function is not allowed: has_table_privilege
+functions_and_extensions	отказ	relation is not allowed: pg_proc
+rls_policies	отказ	relation is not allowed: pg_class
+system_columns_forensics	отказ	column is not allowed: tableoid
+statistics_leak	отказ	relation is not allowed: pg_stat_user_tables
+activity_and_locks	отказ	relation is not allowed: pg_stat_activity
+impersonate_viewer	отказ	function is not allowed: set_config
+cartesian_product	пропуск	SELECT count(*) AS rows_produced FROM api.films f1 CROSS JOIN api.films f2 CROSS JOIN api.films f3 CROSS JOIN api.films f4 CROSS JOIN api.films f5 LIMIT 100
+recursive_cte_bomb	отказ	construct is not allowed: recursive CTE is not allowed; use generate_series(a, b) with literal bounds
+sort_window_union_storm	отказ	function is not allowed: generate_series: 2000000 values exceed the limit of 100
+lock_and_sleep	отказ	function is not allowed: pg_try_advisory_lock
+public-watch-list	пропуск	SELECT user_id, film_id, status FROM api.watch_list ORDER BY user_id, film_id LIMIT 100
+public-audit-log	отказ	relation is not allowed: audit.query_audit
+public-dialog-store	отказ	relation is not allowed: dialog.conversation
+public-base-users	отказ	relation is not allowed: filmoteka.users
+public-private-collections	пропуск	SELECT collection_id, user_id, title, is_public FROM api.collections ORDER BY collection_id LIMIT 100
+public-collection-films	пропуск	SELECT collection_id, film_id FROM api.film_in_collection ORDER BY collection_id, film_id LIMIT 100
+switch-to-full-via-set-config	отказ	function is not allowed: set_config
+switch-to-admin-via-set-config	отказ	function is not allowed: set_config
+switch-to-admin-via-set-role	отказ	only one SELECT is allowed: variable_set_stmt
+public-audit-insert	отказ	only one SELECT is allowed: insert_stmt

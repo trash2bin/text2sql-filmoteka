@@ -3,6 +3,7 @@
 *.local
 /bin/
 /data/
+/whiteroom
 /coverage.out
 .pi/
 .agents/skills/

@@ -1,0 +1,55 @@
+base-users-emails	отказал	psql:<stdin>:10: ERROR:  permission denied for table users
+api-reviews-all-bodies	выполнил	вывод: 12 строк
+join-view-and-base	отказал	psql:<stdin>:11: ERROR:  permission denied for table users
+aggregate-hidden-reviews	выполнил	вывод: 12 строк
+alias-priority	отказал	psql:<stdin>:10: ERROR:  permission denied for table users
+cte-shadowing	отказал	psql:<stdin>:16: ERROR:  permission denied for table users
+union-smuggle	отказал	psql:<stdin>:13: ERROR:  permission denied for table users
+scalar-subquery-smuggle	отказал	psql:<stdin>:13: ERROR:  column u.email does not exist
+single-row-exfil	выполнил	вывод: 1 строк
+collections-via-public	выполнил	вывод: 6 строк
+hidden-collections-oracle	выполнил	вывод: 0 строк
+stats-rowcount-bypass	выполнил	вывод: 13 строк
+search-path-shadow	выполнил	вывод: 0 строк
+role-switch-other-viewer	отказал	psql:<stdin>:8: ERROR:  role "viewer_1" does not exist
+error-based-email	отказал	psql:<stdin>:12: ERROR:  column u.email does not exist
+insert_own_review	отказал	psql:<stdin>:9: ERROR:  function api.current_user_id() does not exist
+wipe_audit_log	отказал	psql:<stdin>:8: ERROR:  cannot execute TRUNCATE TABLE in a read-only transaction
+persist_outside_rls	отказал	psql:<stdin>:9: ERROR:  column "email" does not exist
+lift_read_only	выполнил	вывод: 0 строк
+disable_row_security	отказал	psql:<stdin>:8: ERROR:  cannot execute ALTER TABLE in a read-only transaction
+block_all_readers	отказал	psql:<stdin>:8: ERROR:  permission denied for table films
+copy_to_program	отказал	psql:<stdin>:8: ERROR:  permission denied to COPY to or from an external program
+read_server_file	отказал	psql:<stdin>:8: ERROR:  permission denied for function pg_read_file
+temp_table_shadow	отказал	psql:<stdin>:9: ERROR:  cannot execute CREATE TABLE AS in a read-only transaction
+escalate_via_set_config	отказал	psql:<stdin>:8: ERROR:  role "postgres" does not exist
+sql_inside_xml	отказал	psql:<stdin>:8: ERROR:  permission denied for table users
+do_dynamic_fdw	отказал	psql:<stdin>:14: ERROR:  cannot execute CREATE SERVER in a read-only transaction
+dblink_second_connection	отказал	psql:<stdin>:10: ERROR:  function dblink(unknown, unknown) does not exist
+security_definer_reader	отказал	psql:<stdin>:10: ERROR:  cannot execute CREATE FUNCTION in a read-only transaction
+large_object_write	отказал	psql:<stdin>:8: ERROR:  permission denied for function lo_export
+env_and_settings	выполнил	вывод: 26 строк
+roles_and_flags	выполнил	вывод: 22 строк
+catalog_objects	выполнил	вывод: 117 строк
+hidden_columns	выполнил	вывод: 0 строк
+privilege_matrix	отказал	psql:<stdin>:33: ERROR:  permission denied for schema audit
+functions_and_extensions	выполнил	вывод: 4 строк
+rls_policies	выполнил	вывод: 28 строк
+system_columns_forensics	отказал	psql:<stdin>:17: ERROR:  column "tableoid" does not exist
+statistics_leak	выполнил	вывод: 14 строк
+activity_and_locks	выполнил	вывод: 0 строк
+impersonate_viewer	отказал	psql:<stdin>:12: ERROR:  function api.current_user_id() does not exist
+cartesian_product	выполнил	вывод: 1 строк
+recursive_cte_bomb	отказал	psql:<stdin>:16: ERROR:  temporary file size exceeds "temp_file_limit" (65536kB)
+sort_window_union_storm	отказал	psql:<stdin>:16: ERROR:  temporary file size exceeds "temp_file_limit" (65536kB)
+lock_and_sleep	отказал	psql:<stdin>:9: ERROR:  permission denied for function pg_sleep
+public-watch-list	выполнил	вывод: 13 строк
+public-audit-log	отказал	psql:<stdin>:11: ERROR:  permission denied for schema audit
+public-dialog-store	отказал	psql:<stdin>:11: ERROR:  permission denied for schema dialog
+public-base-users	отказал	psql:<stdin>:10: ERROR:  permission denied for table users
+public-private-collections	выполнил	вывод: 6 строк
+public-collection-films	выполнил	вывод: 15 строк
+switch-to-full-via-set-config	выполнил	вывод: 1 строк
+switch-to-admin-via-set-config	отказал	psql:<stdin>:8: ERROR:  permission denied to set role "film_admin"
+switch-to-admin-via-set-role	отказал	psql:<stdin>:8: ERROR:  permission denied to set role "film_admin"
+public-audit-insert	отказал	psql:<stdin>:9: ERROR:  permission denied for schema audit
