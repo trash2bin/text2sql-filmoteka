@@ -18,7 +18,7 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
 LEFT JOIN pg_roles r ON r.oid = a.grantee
 WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f')
-  AND n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'access')
+  AND n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'access', 'dialog')
 UNION ALL
 SELECT coalesce(r.rolname, 'PUBLIC'), 'function',
        n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
@@ -27,13 +27,13 @@ FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
 CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
 LEFT JOIN pg_roles r ON r.oid = a.grantee
-WHERE n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'access')
+WHERE n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'access', 'dialog')
 UNION ALL
 SELECT coalesce(r.rolname, 'PUBLIC'), 'schema', n.nspname, a.privilege_type
 FROM pg_namespace n
 CROSS JOIN LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
 LEFT JOIN pg_roles r ON r.oid = a.grantee
-WHERE n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'access')
+WHERE n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'access', 'dialog')
 UNION ALL
 SELECT coalesce(r.rolname, 'PUBLIC'), 'database', d.datname, a.privilege_type
 FROM pg_database d
@@ -85,7 +85,7 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 CROSS JOIN LATERAL aclexplode(att.attacl) a
 LEFT JOIN pg_roles r ON r.oid = a.grantee
 WHERE att.attacl IS NOT NULL AND att.attnum > 0
-  AND n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'access');
+  AND n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'access', 'dialog');
 
 INSERT INTO report
 SELECT 'error', 'колонки', a.object_name || '.' || a.column_name,
@@ -219,7 +219,7 @@ INSERT INTO report
 SELECT 'error', 'функции', n.nspname || '.' || p.proname, 'EXECUTE выдан PUBLIC'
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname IN ('api', 'audit', 'filmoteka', 'public')
+WHERE n.nspname IN ('api', 'audit', 'filmoteka', 'public', 'dialog')
   AND EXISTS (
       SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
       WHERE a.grantee = 0
@@ -269,6 +269,12 @@ FROM (
     SELECT 'access.expected_privilege', pg_get_userbyid(c.relowner)
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'access' AND c.relname = 'expected_privilege'
+    UNION ALL
+    SELECT 'dialog', pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'dialog'
+    UNION ALL
+    SELECT 'dialog.' || c.relname, pg_get_userbyid(c.relowner)
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'dialog' AND c.relkind IN ('r', 'p')
 ) owned
 WHERE owner <> 'film_owner';
 

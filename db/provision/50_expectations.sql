@@ -52,4 +52,11 @@ INSERT INTO access.expected_privilege (role_name, object_kind, object_name, priv
     ('film_admin',  'database', 'filmoteka', 'CONNECT'),
     ('film_admin',  'schema',   'audit', 'USAGE'),
     ('film_admin',  'table',    'audit.query_audit', 'INSERT'),
-    ('film_admin',  'table',    'audit.query_audit', 'SELECT');
+    ('film_admin',  'table',    'audit.query_audit', 'SELECT'),
+    ('film_admin',  'schema',   'dialog', 'USAGE'),
+    ('film_admin',  'table',    'dialog.conversation', 'INSERT'),
+    ('film_admin',  'table',    'dialog.conversation', 'SELECT'),
+    ('film_admin',  'table',    'dialog.conversation', 'UPDATE'),
+    ('film_admin',  'table',    'dialog.session', 'INSERT'),
+    ('film_admin',  'table',    'dialog.session', 'SELECT'),
+    ('film_admin',  'table',    'dialog.session', 'UPDATE');

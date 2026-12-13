@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ask, getAudit, getRun, reply } from "./api";
+import { ask, getAudit, getDialog, getRun, newDialog, reply } from "./api";
 import type { AskResponse, AuditEntry, Interaction, ReplyPayload, StreamEvent } from "./api";
 import { errorText } from "./format";
 
@@ -19,12 +19,14 @@ export interface RunView {
 }
 
 /**
- * Состояние разговора: текущий прогон и история. Вынесено из страницы, потому что
- * панель и полная страница чата показывают одно и то же. Профиль исполнения задан
- * настройкой сервера, поэтому выбирать в интерфейсе нечего.
+ * Состояние разговора: реплики текущего диалога и журнал его прогонов. Вынесено из
+ * страницы, потому что панель и полная страница чата показывают одно и то же.
+ * Адрес разговора приходит cookie и живёт на сервере, поэтому лента после
+ * перезагрузки пуста, а прошлые прогоны находятся в журнале по фильтру диалога.
  */
 export function useConversation() {
-  const [view, setView] = useState<RunView | null>(null);
+  const [turns, setTurns] = useState<RunView[]>([]);
+  const [dialogId, setDialogId] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [replying, setReplying] = useState(false);
   const [history, setHistory] = useState<AuditEntry[]>([]);
@@ -32,15 +34,35 @@ export function useConversation() {
 
   const nextStream = useRef(1);
   const activeStream = useRef(NO_STREAM);
+  const view = turns.length === 0 ? null : (turns[turns.length - 1] ?? null);
+
+  // адрес берётся у сервера: cookie HttpOnly, а до первого вопроса разговора нет
+  useEffect(() => {
+    let alive = true;
+    void getDialog()
+      .then((id) => {
+        if (alive) {
+          setDialogId(id === "" ? null : id);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const refreshHistory = useCallback(async () => {
+    if (dialogId === null) {
+      setHistory([]);
+      return;
+    }
     try {
-      setHistory(await getAudit(HISTORY_LIMIT));
+      setHistory(await getAudit(HISTORY_LIMIT, dialogId));
       setHistoryError("");
     } catch (error: unknown) {
       setHistoryError(errorText(error));
     }
-  }, []);
+  }, [dialogId]);
 
   useEffect(() => {
     void refreshHistory();
@@ -51,12 +73,9 @@ export function useConversation() {
   }, [refreshHistory]);
 
   const patch = useCallback((stream: number, change: (view: RunView) => RunView) => {
-    setView((current) => {
-      if (current === null || current.stream !== stream || activeStream.current !== stream) {
-        return current;
-      }
-      return change(current);
-    });
+    setTurns((current) =>
+      current.map((turn) => (turn.stream === stream && activeStream.current === stream ? change(turn) : turn)),
+    );
   }, []);
 
   const handleAsk = useCallback(
@@ -65,16 +84,19 @@ export function useConversation() {
       nextStream.current += 1;
       activeStream.current = stream;
       setAsking(true);
-      setView({
-        stream,
-        auditId: null,
-        sessionId: null,
-        question,
-        events: [],
-        response: null,
-        error: "",
-        live: true,
-      });
+      setTurns((current) => [
+        ...current,
+        {
+          stream,
+          auditId: null,
+          sessionId: null,
+          question,
+          events: [],
+          response: null,
+          error: "",
+          live: true,
+        },
+      ]);
       try {
         const response = await ask(question, (event) => {
           if (event.kind === "answer" || event.kind === "error") {
@@ -87,6 +109,8 @@ export function useConversation() {
           }));
         });
         patch(stream, (current) => ({ ...current, response, auditId: response.audit_id }));
+        // профиль мог смениться на сервере: тогда пришёл адрес нового разговора
+        setDialogId(response.dialog_id === "" ? null : response.dialog_id);
         void refreshHistory();
       } catch (error: unknown) {
         const message = errorText(error);
@@ -116,6 +140,18 @@ export function useConversation() {
     [patch],
   );
 
+  const handleNewDialog = useCallback(async () => {
+    try {
+      const id = await newDialog();
+      setDialogId(id === "" ? null : id);
+      setTurns([]);
+      setHistory([]);
+      setHistoryError("");
+    } catch (error: unknown) {
+      setHistoryError(errorText(error));
+    }
+  }, []);
+
   const handleSelect = useCallback(
     async (auditId: number) => {
       const entry = history.find((candidate) => candidate.audit_id === auditId);
@@ -123,29 +159,31 @@ export function useConversation() {
         return;
       }
       activeStream.current = NO_STREAM;
-      setView({
-        stream: NO_STREAM,
-        auditId,
-        sessionId: null,
-        question: entry.question,
-        events: [],
-        response: null,
-        error: "",
-        live: false,
-      });
+      setTurns([
+        {
+          stream: NO_STREAM,
+          auditId,
+          sessionId: null,
+          question: entry.question,
+          events: [],
+          response: null,
+          error: "",
+          live: false,
+        },
+      ]);
       try {
         const run = await getRun(auditId);
-        setView((current) =>
-          current === null || current.auditId !== auditId
+        setTurns((current) =>
+          current.length === 0 || current[0]?.auditId !== auditId
             ? current
-            : { ...current, events: run.events, response: run.answer },
+            : [{ ...current[0], events: run.events, response: run.answer }],
         );
       } catch (error: unknown) {
         const message = errorText(error);
-        setView((current) =>
-          current === null || current.auditId !== auditId
+        setTurns((current) =>
+          current.length === 0 || current[0]?.auditId !== auditId
             ? current
-            : { ...current, error: message },
+            : [{ ...current[0], error: message }],
         );
       }
     },
@@ -155,13 +193,16 @@ export function useConversation() {
   const pending = view === null || !view.live ? null : pendingInteraction(view.events);
 
   return {
+    turns,
     view,
     asking,
     replying,
     history,
     historyError,
+    dialogId,
     pending,
     ask: handleAsk,
+    newDialog: () => void handleNewDialog(),
     reply: (payload: ReplyPayload) => {
       if (view !== null && view.sessionId !== null) {
         void handleReply(view.stream, view.sessionId, payload);

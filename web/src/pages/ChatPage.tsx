@@ -3,10 +3,10 @@ import { getFilms, isMock } from "../api";
 import type { FilmsResponse } from "../api";
 import { errorText } from "../format";
 import type { Conversation } from "../useConversation";
-import { AnswerCard } from "../components/AnswerCard";
 import { AskForm } from "../components/AskForm";
 import { FilmsPanel } from "../components/FilmsPanel";
 import { History } from "../components/History";
+import { Thread } from "../components/Thread";
 
 interface Props {
   conversation: Conversation;
@@ -17,7 +17,7 @@ interface Props {
  * маршрутом /chat — по нему удобно сравнивать с панелью на сайте.
  */
 export function ChatPage({ conversation }: Props) {
-  const { view, asking, replying, pending } = conversation;
+  const { view, turns, asking, replying, pending } = conversation;
   const [films, setFilms] = useState<FilmsResponse | null>(null);
   const [filmsLoading, setFilmsLoading] = useState(false);
   const [filmsError, setFilmsError] = useState("");
@@ -49,21 +49,21 @@ export function ChatPage({ conversation }: Props) {
 
         <section className="ask" aria-labelledby="ask-title">
           <h2 id="ask-title">вопрос</h2>
-          <AskForm disabled={asking} onAsk={(question) => void conversation.ask(question)} />
+          <div className="ask-actions">
+            <AskForm disabled={asking} onAsk={(question) => void conversation.ask(question)} />
+            <button type="button" className="ghost" onClick={conversation.newDialog}>
+              новый диалог
+            </button>
+          </div>
 
           <div className="answers">
             {view === null && <p className="muted">задайте вопрос или выберите прогон в истории</p>}
-            {view !== null && (
-              <AnswerCard
-                question={view.question}
-                events={view.events}
-                response={view.response}
-                error={view.error}
-                interaction={pending}
-                replying={replying}
-                onReply={conversation.reply}
-              />
-            )}
+            <Thread
+              turns={turns}
+              pending={pending}
+              replying={replying}
+              onReply={conversation.reply}
+            />
           </div>
         </section>
 

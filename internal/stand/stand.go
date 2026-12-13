@@ -16,6 +16,7 @@ import (
 	"safe-text2sql/internal/audit"
 	"safe-text2sql/internal/catalog"
 	"safe-text2sql/internal/config"
+	"safe-text2sql/internal/dialogue"
 	"safe-text2sql/internal/exec"
 	"safe-text2sql/internal/guard"
 	"safe-text2sql/internal/query"
@@ -110,14 +111,18 @@ func New(t *testing.T, settings config.Config, model llm.Client, ready bool) Env
 	}
 	budget.Model = "scripted"
 	memory := store.NewMemory(budget)
+	dialogs, err := dialogue.New(adminPool, settings.DialogHistoryTokens)
+	if err != nil {
+		t.Fatalf("dialogue store: %v", err)
+	}
 
 	service, err := query.New(query.Options{
 		Model:      model,
-		Store:      memory,
+		Store:      dialogs,
 		Plans:      memory,
 		Sessions:   memory,
 		Usage:      memory,
-		Dialogs:    memory,
+		Dialogs:    dialogs,
 		Input:      inputGuard,
 		Guard:      sqlGuard,
 		Runner:     runner,

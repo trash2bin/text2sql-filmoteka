@@ -5,6 +5,7 @@ package query
 type Answer struct {
 	AuditID      int64    `json:"audit_id"`
 	SessionID    string   `json:"session_id"`
+	DialogID     string   `json:"dialog_id"`
 	Decision     string   `json:"decision"`
 	RefusalLayer string   `json:"refusal_layer"`
 	Reason       string   `json:"reason"`

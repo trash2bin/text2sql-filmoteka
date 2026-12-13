@@ -19,6 +19,24 @@ func TestLoadRejectsNonNumericLimit(t *testing.T) {
 	}
 }
 
+func TestDialogHistoryLimit(t *testing.T) {
+	settings, err := config.Load()
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	if settings.DialogHistoryTokens < 1 {
+		t.Fatalf("DialogHistoryTokens = %d, want a positive default", settings.DialogHistoryTokens)
+	}
+	t.Setenv("DIALOG_HISTORY_TOKENS", "много")
+	if _, err := config.Load(); err == nil {
+		t.Fatal("ожидалась ошибка на нечисловой предел истории")
+	}
+	t.Setenv("DIALOG_HISTORY_TOKENS", "0")
+	if _, err := config.Load(); err == nil {
+		t.Fatal("ожидалась ошибка на нулевой предел истории")
+	}
+}
+
 func TestLoadRejectsNonFiniteCost(t *testing.T) {
 	for _, value := range []string{"NaN", "+Inf", "Infinity"} {
 		t.Setenv("MAX_QUERY_COST", value)

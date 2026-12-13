@@ -26,6 +26,7 @@ import (
 	"safe-text2sql/internal/audit"
 	"safe-text2sql/internal/catalog"
 	"safe-text2sql/internal/config"
+	"safe-text2sql/internal/dialogue"
 	"safe-text2sql/internal/exec"
 	"safe-text2sql/internal/guard"
 	"safe-text2sql/internal/query"
@@ -34,13 +35,12 @@ import (
 	"safe-text2sql/internal/sqlguard"
 )
 
-// пять интерфейсов ядра, которые обслуживает одно хранилище.
-type storage interface {
-	store.SessionStore
+// хранилище записей ядра: бюджеты, счётчики и записи сессий живут в памяти процесса
+// или в файлах, разговоры и состояния сессий — в базе.
+type records interface {
 	store.PlanResolver
 	store.SessionSink
 	store.UsageSink
-	store.ConversationStore
 }
 
 func main() {
@@ -116,6 +116,11 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	dialogs, err := dialogue.New(adminPool, settings.DialogHistoryTokens)
+	if err != nil {
+		return err
+	}
+	logger.Info("dialogue store ready", "history_tokens", settings.DialogHistoryTokens)
 	model, ready, err := modelClient(settings, memory, logger)
 	if err != nil {
 		return err
@@ -123,11 +128,11 @@ func run(logger *slog.Logger) error {
 
 	service, err := query.New(query.Options{
 		Model:      model,
-		Store:      memory,
+		Store:      dialogs,
 		Plans:      memory,
 		Sessions:   memory,
 		Usage:      memory,
-		Dialogs:    memory,
+		Dialogs:    dialogs,
 		Input:      inputGuard,
 		Guard:      sqlGuard,
 		Runner:     runner,
@@ -188,7 +193,7 @@ func run(logger *slog.Logger) error {
 	return httpServer.Shutdown(shutdown)
 }
 
-func openStorage(settings config.Config) (storage, error) {
+func openStorage(settings config.Config) (records, error) {
 	budget, err := store.LoadDefaultBudget(settings.PlanConfig)
 	if err != nil {
 		return nil, err

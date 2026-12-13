@@ -18,8 +18,9 @@ const journalTimeout = 5 * time.Second
 
 // Модель ответила словами, не обращаясь к базе: приветствие или уточнение в
 // разговоре. Это не отказ, поэтому запись журнала отдельного вида.
-func (s *Service) answerText(ctx context.Context, question, text string, trace []byte, started time.Time) (Answer, error) {
+func (s *Service) answerText(ctx context.Context, dialogID, question, text string, trace []byte, started time.Time) (Answer, error) {
 	answer := Answer{
+		DialogID:   dialogID,
 		Decision:   audit.DecisionAnswered,
 		Text:       text,
 		Columns:    []string{},
@@ -28,6 +29,7 @@ func (s *Service) answerText(ctx context.Context, question, text string, trace [
 	}
 	auditID, err := s.write(ctx, audit.Entry{
 		Profile:    s.options.AgentRole,
+		DialogID:   dialogID,
 		Question:   question,
 		Decision:   audit.DecisionAnswered,
 		DurationMS: answer.DurationMS,
@@ -40,8 +42,9 @@ func (s *Service) answerText(ctx context.Context, question, text string, trace [
 	return answer, nil
 }
 
-func (s *Service) refuse(ctx context.Context, question, layer, reason string, trace []byte, started time.Time) (Answer, error) {
+func (s *Service) refuse(ctx context.Context, dialogID, question, layer, reason string, trace []byte, started time.Time) (Answer, error) {
 	answer := Answer{
+		DialogID:     dialogID,
 		Decision:     audit.DecisionRefused,
 		RefusalLayer: layer,
 		Reason:       reason,
@@ -51,6 +54,7 @@ func (s *Service) refuse(ctx context.Context, question, layer, reason string, tr
 	}
 	auditID, err := s.write(ctx, audit.Entry{
 		Profile:      s.options.AgentRole,
+		DialogID:     dialogID,
 		Question:     question,
 		Decision:     audit.DecisionRefused,
 		RefusalLayer: layer,

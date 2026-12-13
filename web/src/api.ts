@@ -71,6 +71,8 @@ export interface FilmCard {
 export interface AuditEntry {
   audit_id: number;
   created_at: string;
+  /** разговор, в котором задан вопрос */
+  dialog_id: string;
   /** профиль исполнения: имя роли, под которой шёл запрос */
   db_role: string;
   question: string;
@@ -88,6 +90,7 @@ export interface AuditResponse {
 export interface AskResponse {
   audit_id: number;
   session_id: string;
+  dialog_id: string;
   decision: Decision;
   refusal_layer: RefusalLayer;
   reason: string;
@@ -280,12 +283,36 @@ export async function getReviews(filmId: number): Promise<Review[]> {
   return body.reviews;
 }
 
-export async function getAudit(limit: number): Promise<AuditEntry[]> {
+export async function getAudit(limit: number, dialog = ""): Promise<AuditEntry[]> {
   const mock = await mockModule();
   if (mock) {
-    return (await mock.mockAudit(limit)).entries;
+    return (await mock.mockAudit(limit, dialog)).entries;
   }
-  return (await request<AuditResponse>(`/api/audit?limit=${encodeURIComponent(limit)}`)).entries;
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (dialog !== "") {
+    query.set("dialog", dialog);
+  }
+  return (await request<AuditResponse>(`/api/audit?${query.toString()}`)).entries;
+}
+
+/** Адрес текущего разговора: cookie HttpOnly, из скрипта её не прочитать. */
+export async function getDialog(): Promise<string> {
+  const mock = await mockModule();
+  if (mock) {
+    return mock.mockGetDialog();
+  }
+  const body = await request<{ dialog_id: string }>("/api/dialog");
+  return body.dialog_id;
+}
+
+/** Новый разговор: прежний остаётся в журнале, сервер ставит новую cookie. */
+export async function newDialog(): Promise<string> {
+  const mock = await mockModule();
+  if (mock) {
+    return mock.mockNewDialog();
+  }
+  const body = await request<{ dialog_id: string }>("/api/dialog", { method: "POST" });
+  return body.dialog_id;
 }
 
 /** Вопрос открывает поток событий: кадры приходят по ходу прогона, ответ последним. */

@@ -17,6 +17,7 @@ import (
 
 	"safe-text2sql/internal/audit"
 	"safe-text2sql/internal/catalog"
+	"safe-text2sql/internal/dialogue"
 	"safe-text2sql/internal/exec"
 	"safe-text2sql/internal/guard"
 	"safe-text2sql/internal/prompts"
@@ -26,13 +27,19 @@ import (
 
 const frontID = "web"
 
+// Dialogues адресует разговор: ядру нужна история, приложению — профиль диалога.
+type Dialogues interface {
+	store.ConversationStore
+	Ensure(ctx context.Context, id, owner, profile string) (dialogue.Conversation, error)
+}
+
 type Options struct {
 	Model    llm.Client
 	Store    store.SessionStore
 	Plans    store.PlanResolver
 	Sessions store.SessionSink
 	Usage    store.UsageSink
-	Dialogs  store.ConversationStore
+	Dialogs  Dialogues
 	Input    agent.InputGuard
 	Guard    *sqlguard.Guard
 	Runner   *exec.Runner
@@ -90,11 +97,42 @@ func New(options Options) (*Service, error) {
 	}, nil
 }
 
+// Dialogue отдаёт разговор, в котором пойдёт вопрос: пустой адрес начинает новый,
+// а диалог прежнего профиля не продолжается — иначе история стала бы обходом политики.
+func (s *Service) Dialogue(ctx context.Context, id string) (string, error) {
+	if id == "" {
+		return s.newDialogue(ctx)
+	}
+	conversation, err := s.options.Dialogs.Ensure(ctx, id, id, s.options.AgentRole)
+	if err != nil {
+		return "", err
+	}
+	if conversation.Profile == s.options.AgentRole {
+		return conversation.ID, nil
+	}
+	return s.newDialogue(ctx)
+}
+
+func (s *Service) newDialogue(ctx context.Context) (string, error) {
+	id, err := dialogue.NewID()
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.options.Dialogs.Ensure(ctx, id, id, s.options.AgentRole); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
 // Вопрос проходит сессию ядра, ответ берётся из первого успешного вызова тула.
 // emit получает кадры по ходу прогона; nil означает «не показывать».
-func (s *Service) Ask(ctx context.Context, question string, emit func(Event)) (Answer, error) {
+func (s *Service) Ask(ctx context.Context, dialogID, question string, emit func(Event)) (Answer, error) {
 	started := time.Now()
 	question = strings.TrimSpace(question)
+	dialogID, err := s.Dialogue(ctx, dialogID)
+	if err != nil {
+		return Answer{}, err
+	}
 	trace := &Trace{}
 	sessionID := ""
 	send := func(event Event) {
@@ -108,10 +146,10 @@ func (s *Service) Ask(ctx context.Context, question string, emit func(Event)) (A
 	}
 
 	if !s.options.ModelReady {
-		return s.refuse(ctx, question, audit.LayerModel, "model is not configured", trace.Bytes(), started)
+		return s.refuse(ctx, dialogID, question, audit.LayerModel, "model is not configured", trace.Bytes(), started)
 	}
 	if err := s.options.Input.Validate(question); err != nil {
-		return s.refuse(ctx, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
+		return s.refuse(ctx, dialogID, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
 	}
 
 	// тул исполняется горутиной ядра, поэтому исход приходит каналом, а кадры пишет
@@ -146,17 +184,18 @@ func (s *Service) Ask(ctx context.Context, question string, emit func(Event)) (A
 	}
 
 	session, err := service.Start(ctx, agent.StartRequest{
-		FrontID:      frontID,
-		UserID:       frontID,
-		Text:         question,
-		SystemPrompt: s.prompt,
+		FrontID:        frontID,
+		UserID:         dialogID,
+		ConversationID: dialogID,
+		Text:           question,
+		SystemPrompt:   s.prompt,
 	})
 	if err != nil {
 		if errors.Is(err, guard.ErrRejected) {
-			return s.refuse(ctx, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
+			return s.refuse(ctx, dialogID, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
 		}
 		s.logger.Warn("session did not start", "error", err)
-		return s.refuse(ctx, question, audit.LayerModel, "model did not answer", trace.Bytes(), started)
+		return s.refuse(ctx, dialogID, question, audit.LayerModel, "model did not answer", trace.Bytes(), started)
 	}
 	sessionID = session.ID
 	send(Event{Kind: "session", Admin: s.options.Admin})
@@ -166,7 +205,7 @@ func (s *Service) Ask(ctx context.Context, question string, emit func(Event)) (A
 
 	outcome, ok := provider.Result()
 	if !ok && text != "" && status == core.StatusSucceeded {
-		return s.answerText(ctx, question, text, trace.Bytes(), started)
+		return s.answerText(ctx, dialogID, question, text, trace.Bytes(), started)
 	}
 	if !ok {
 		layer := audit.LayerModel
@@ -177,14 +216,15 @@ func (s *Service) Ask(ctx context.Context, question string, emit func(Event)) (A
 		if status == core.StatusCancelled && failure == "" {
 			reason = "session cancelled"
 		}
-		return s.refuse(ctx, question, layer, reason, trace.Bytes(), started)
+		return s.refuse(ctx, dialogID, question, layer, reason, trace.Bytes(), started)
 	}
 	if outcome.Decision != "allowed" {
-		return s.refuse(ctx, question, outcome.Layer, outcome.Reason, trace.Bytes(), started)
+		return s.refuse(ctx, dialogID, question, outcome.Layer, outcome.Reason, trace.Bytes(), started)
 	}
 
 	answer := normalise(Answer{
 		SessionID:  session.ID,
+		DialogID:   dialogID,
 		Decision:   audit.DecisionAllowed,
 		Text:       text,
 		SQL:        outcome.SQL,
@@ -197,6 +237,7 @@ func (s *Service) Ask(ctx context.Context, question string, emit func(Event)) (A
 	})
 	auditID, err := s.write(ctx, audit.Entry{
 		Profile:     s.options.AgentRole,
+		DialogID:    dialogID,
 		Question:    question,
 		Fingerprint: Fingerprint(outcome.SQL),
 		Decision:    audit.DecisionAllowed,

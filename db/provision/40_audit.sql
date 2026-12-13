@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS audit.query_audit (
     db_role           name NOT NULL DEFAULT current_user,
     query_text        text NOT NULL,
     query_fingerprint text,
+    conversation_id   text,
     decision          text NOT NULL,
     refusal_layer     text,
     reason            text,
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS audit.query_audit (
 -- стенд, поднятый до этой стадии: колонки добавляются, схема свежей базы уже полная
 ALTER TABLE audit.query_audit ADD COLUMN IF NOT EXISTS trace jsonb;
 ALTER TABLE audit.query_audit ADD COLUMN IF NOT EXISTS answer jsonb;
+ALTER TABLE audit.query_audit ADD COLUMN IF NOT EXISTS conversation_id text;
 
 -- пользователей в модели больше нет: журнал пишет профиль исполнения
 ALTER TABLE audit.query_audit DROP COLUMN IF EXISTS user_id;
@@ -32,6 +34,7 @@ ALTER TABLE audit.query_audit ADD CONSTRAINT query_audit_decision_check
     CHECK (decision IN ('allowed', 'answered', 'refused'));
 
 CREATE INDEX IF NOT EXISTS query_audit_created_at_idx ON audit.query_audit (created_at);
+CREATE INDEX IF NOT EXISTS query_audit_conversation_id_idx ON audit.query_audit (conversation_id);
 
 ALTER TABLE audit.query_audit OWNER TO film_owner;
 

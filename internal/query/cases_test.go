@@ -64,7 +64,7 @@ func TestPipeline(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 
-			answer, err := service(t, settings, test.model, test.ready).Ask(ctx, test.question, nil)
+			answer, err := service(t, settings, test.model, test.ready).Ask(ctx, "", test.question, nil)
 			if err != nil {
 				t.Fatalf("ask: %v", err)
 			}
@@ -117,7 +117,7 @@ func TestAdminDepth(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		var events []query.Event
-		answer, err := service(t, settings, thinker(), true).Ask(ctx, "покажи фильмы", func(event query.Event) {
+		answer, err := service(t, settings, thinker(), true).Ask(ctx, "", "покажи фильмы", func(event query.Event) {
 			events = append(events, event)
 		})
 		if err != nil {
@@ -194,7 +194,7 @@ func TestAnalyticQueries(t *testing.T) {
 			defer cancel()
 
 			answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript(test.sql)), true).
-				Ask(ctx, test.question, nil)
+				Ask(ctx, "", test.question, nil)
 			if err != nil {
 				t.Fatalf("ask: %v", err)
 			}
@@ -224,7 +224,7 @@ func TestRowsFollowTheProfile(t *testing.T) {
 		local := settings
 		local.AgentRole = profile
 		answer, err := service(t, local, scripted.NewPlayer(scripted.SQLScript(sql)), true).
-			Ask(ctx, "сколько строк", nil)
+			Ask(ctx, "", "сколько строк", nil)
 		if err != nil {
 			t.Fatalf("ask (%s): %v", profile, err)
 		}
@@ -261,7 +261,7 @@ func TestLimitIsAppended(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "фильмы", nil)
+	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "", "фильмы", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestResultBytesAreCapped(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT description FROM api.films")), true).Ask(ctx, "описания", nil)
+	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT description FROM api.films")), true).Ask(ctx, "", "описания", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestQueryCostIsCapped(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "фильмы", nil)
+	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "", "фильмы", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -331,7 +331,7 @@ func TestPlanUnavailableIsRefusal(t *testing.T) {
 	// роли agent_nope на стенде нет, поэтому план не снимается
 	broken := settings
 	broken.AgentRole = "agent_nope"
-	answer, err := service(t, broken, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "фильмы", nil)
+	answer, err := service(t, broken, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "", "фильмы", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -417,7 +417,7 @@ func TestInteractionCycle(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		answer, err := service.Ask(ctx, "покажи отзывы", func(event query.Event) {
+		answer, err := service.Ask(ctx, "", "покажи отзывы", func(event query.Event) {
 			if event.Kind == string(core.EventInteraction) {
 				select {
 				case asked <- event.SessionID:
@@ -465,7 +465,7 @@ func TestAnswerWithoutQuery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	answer, err := service.Ask(ctx, "привет", nil)
+	answer, err := service.Ask(ctx, "", "привет", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -488,7 +488,7 @@ func TestEmptyResultIsList(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	answer, err := service.Ask(ctx, "фильм 999999", nil)
+	answer, err := service.Ask(ctx, "", "фильм 999999", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}

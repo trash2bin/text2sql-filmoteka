@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { Conversation } from "../useConversation";
-import { AnswerCard } from "../components/AnswerCard";
 import { AskForm } from "../components/AskForm";
 import { History } from "../components/History";
+import { Thread } from "../components/Thread";
 
 interface Props {
   conversation: Conversation;
@@ -16,7 +16,7 @@ interface Props {
  * это прочитанный флаг, а не переключатель.
  */
 export function AssistantPanel({ conversation, open, onClose }: Props) {
-  const { view, asking, replying, pending } = conversation;
+  const { view, turns, asking, replying, pending } = conversation;
   const admin = view?.events.some((event) => event.kind === "session" && event.admin === true) ?? false;
   const input = useRef<HTMLInputElement | null>(null);
 
@@ -41,6 +41,9 @@ export function AssistantPanel({ conversation, open, onClose }: Props) {
         <h2>ассистент</h2>
         {admin && <span className="pill pill-ok">админ-режим</span>}
         <div className="panel-actions">
+          <button type="button" className="ghost" onClick={conversation.newDialog}>
+            новый диалог
+          </button>
           <button type="button" className="ghost" onClick={onClose}>
             закрыть
           </button>
@@ -55,18 +58,13 @@ export function AssistantPanel({ conversation, open, onClose }: Props) {
         />
 
         {view === null && <p className="muted">спросите про фильмы: ответ придёт из витрины</p>}
-        {view !== null && (
-          <AnswerCard
-            question={view.question}
-            events={view.events}
-            response={view.response}
-            error={view.error}
-            interaction={pending}
-            replying={replying}
-            onReply={conversation.reply}
-            traceOpen
-          />
-        )}
+        <Thread
+          turns={turns}
+          pending={pending}
+          replying={replying}
+          onReply={conversation.reply}
+          traceOpen
+        />
 
         <details className="details panel-history">
           <summary>история: {conversation.history.length}</summary>

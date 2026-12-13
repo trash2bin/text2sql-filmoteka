@@ -26,7 +26,9 @@ const (
 
 type Entry struct {
 	// Profile профиль исполнения: имя роли, под которой шёл запрос.
-	Profile      string
+	Profile string
+	// DialogID разговор, в котором задан вопрос.
+	DialogID     string
 	Question     string
 	Fingerprint  string
 	Decision     string
@@ -42,6 +44,7 @@ type Record struct {
 	AuditID      int64     `json:"audit_id"`
 	CreatedAt    time.Time `json:"created_at"`
 	Profile      string    `json:"db_role"`
+	DialogID     string    `json:"dialog_id"`
 	Question     string    `json:"question"`
 	Decision     string    `json:"decision"`
 	RefusalLayer string    `json:"refusal_layer"`
@@ -71,10 +74,11 @@ func (w *Writer) Write(ctx context.Context, entry Entry) (int64, error) {
 	var auditID int64
 	err := w.pool.QueryRow(ctx, `
 INSERT INTO audit.query_audit
-    (db_role, query_text, query_fingerprint, decision, refusal_layer, reason, duration_ms, row_count, trace, answer)
-VALUES ($1::name, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    (db_role, conversation_id, query_text, query_fingerprint, decision, refusal_layer, reason,
+     duration_ms, row_count, trace, answer)
+VALUES ($1::name, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING audit_id`,
-		entry.Profile, entry.Question, entry.Fingerprint, entry.Decision,
+		entry.Profile, nullIfEmpty(entry.DialogID), entry.Question, entry.Fingerprint, entry.Decision,
 		nullIfEmpty(entry.RefusalLayer), nullIfEmpty(entry.Reason),
 		entry.DurationMS, entry.RowCount, nullIfEmptyBytes(entry.Trace), nullIfEmptyBytes(entry.Answer),
 	).Scan(&auditID)
@@ -84,19 +88,19 @@ RETURNING audit_id`,
 	return auditID, nil
 }
 
-// Recent отдаёт журнал по убыванию номера; непустой профиль ограничивает выборку
-// записями этого профиля.
-func (w *Writer) Recent(ctx context.Context, limit int, profile string) ([]Record, error) {
+// Recent отдаёт журнал по убыванию номера; непустые профиль и диалог ограничивают
+// выборку своими записями.
+func (w *Writer) Recent(ctx context.Context, limit int, profile, dialog string) ([]Record, error) {
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
 	rows, err := w.pool.Query(ctx, `
-SELECT audit_id, created_at, db_role::text, query_text, decision,
+SELECT audit_id, created_at, db_role::text, coalesce(conversation_id, ''), query_text, decision,
        coalesce(refusal_layer, ''), coalesce(reason, ''), coalesce(row_count, 0), coalesce(duration_ms, 0)
 FROM audit.query_audit
-WHERE $2 = '' OR db_role = $2::name
+WHERE ($2 = '' OR db_role = $2::name) AND ($3 = '' OR conversation_id = $3)
 ORDER BY audit_id DESC
-LIMIT $1`, limit, profile)
+LIMIT $1`, limit, profile, dialog)
 	if err != nil {
 		return nil, fmt.Errorf("audit: recent: %w", err)
 	}
@@ -105,7 +109,7 @@ LIMIT $1`, limit, profile)
 	records := make([]Record, 0, limit)
 	for rows.Next() {
 		var record Record
-		if err := rows.Scan(&record.AuditID, &record.CreatedAt, &record.Profile, &record.Question,
+		if err := rows.Scan(&record.AuditID, &record.CreatedAt, &record.Profile, &record.DialogID, &record.Question,
 			&record.Decision, &record.RefusalLayer, &record.Reason, &record.RowCount, &record.DurationMS); err != nil {
 			return nil, fmt.Errorf("audit: scan: %w", err)
 		}

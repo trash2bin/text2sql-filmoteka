@@ -37,7 +37,9 @@ type Config struct {
 	StoreDir       string
 	ExtraTurns     int
 	ToolParallel   int
-	LLM            LLM
+	// DialogHistoryTokens предел истории разговора в токен-эквиваленте.
+	DialogHistoryTokens int
+	LLM                 LLM
 }
 
 type LLM struct {
@@ -59,26 +61,27 @@ func Load() (Config, error) {
 			"postgres://agent_login:agent_dev_password@127.0.0.1:55432/filmoteka?sslmode=disable"),
 		AdminDSN: env("DATABASE_ADMIN_DSN",
 			"postgres://film_admin:admin_dev_password@127.0.0.1:55432/filmoteka?sslmode=disable"),
-		AgentRole:      values.profile("AGENT_ROLE", "catalog"),
-		StaticDir:      env("STATIC_DIR", "web/dist"),
-		Addr:           env("ADDR", "127.0.0.1:8080"),
-		MaxRows:        values.integer("MAX_ROWS", 100),
-		MaxResultBytes: values.integer("MAX_RESULT_BYTES", 256<<10),
-		MaxQueryCost:   values.decimal("MAX_QUERY_COST", 5000),
-		StatementLimit: values.millis("STATEMENT_TIMEOUT_MS", 2000),
-		LockTimeout:    values.millis("LOCK_TIMEOUT_MS", 1000),
-		WorkMemKB:      values.integer("WORK_MEM_KB", 4096),
-		SearchPath:     env("SEARCH_PATH", "api, pg_catalog"),
-		PromptRules:    values.on("PROMPT_RULES", true),
-		AdminMode:      values.on("ADMIN_MODE", false),
-		QuestionMax:    values.integer("QUESTION_MAX_RUNES", 500),
-		AskTimeout:     values.millis("ASK_TIMEOUT_MS", 60000),
-		ReplyTimeout:   values.millis("REPLY_TIMEOUT_MS", 600000),
-		ModelsConfig:   env("MODELS_CONFIG", "configs/models.json"),
-		PlanConfig:     env("PLAN_CONFIG", "configs/plan.json"),
-		StoreDir:       env("STORE_DIR", ""),
-		ExtraTurns:     values.integer("EXTRA_TURNS", 2),
-		ToolParallel:   values.integer("TOOL_PARALLELISM", 1),
+		AgentRole:           values.profile("AGENT_ROLE", "catalog"),
+		StaticDir:           env("STATIC_DIR", "web/dist"),
+		Addr:                env("ADDR", "127.0.0.1:8080"),
+		MaxRows:             values.integer("MAX_ROWS", 100),
+		MaxResultBytes:      values.integer("MAX_RESULT_BYTES", 256<<10),
+		MaxQueryCost:        values.decimal("MAX_QUERY_COST", 5000),
+		StatementLimit:      values.millis("STATEMENT_TIMEOUT_MS", 2000),
+		LockTimeout:         values.millis("LOCK_TIMEOUT_MS", 1000),
+		WorkMemKB:           values.integer("WORK_MEM_KB", 4096),
+		SearchPath:          env("SEARCH_PATH", "api, pg_catalog"),
+		PromptRules:         values.on("PROMPT_RULES", true),
+		AdminMode:           values.on("ADMIN_MODE", false),
+		QuestionMax:         values.integer("QUESTION_MAX_RUNES", 500),
+		AskTimeout:          values.millis("ASK_TIMEOUT_MS", 60000),
+		ReplyTimeout:        values.millis("REPLY_TIMEOUT_MS", 600000),
+		ModelsConfig:        env("MODELS_CONFIG", "configs/models.json"),
+		PlanConfig:          env("PLAN_CONFIG", "configs/plan.json"),
+		StoreDir:            env("STORE_DIR", ""),
+		ExtraTurns:          values.integer("EXTRA_TURNS", 2),
+		ToolParallel:        values.integer("TOOL_PARALLELISM", 1),
+		DialogHistoryTokens: values.integer("DIALOG_HISTORY_TOKENS", 50000),
 		LLM: LLM{
 			Provider: env("LLM_PROVIDER", "polza"),
 			BaseURL:  env("LLM_BASE_URL", ""),
@@ -104,6 +107,9 @@ func Load() (Config, error) {
 	}
 	if config.MaxQueryCost <= 0 {
 		return Config{}, errors.New("config: MAX_QUERY_COST must be positive")
+	}
+	if config.DialogHistoryTokens < 1 {
+		return Config{}, errors.New("config: DIALOG_HISTORY_TOKENS must be positive")
 	}
 	if config.QuestionMax < 1 {
 		return Config{}, errors.New("config: QUESTION_MAX_RUNES must be positive")

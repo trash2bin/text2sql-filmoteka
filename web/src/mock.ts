@@ -28,12 +28,15 @@ function isoSecondsAgo(seconds: number): string {
 }
 
 let nextAuditId = 1304;
+// разговор мока один: кнопка «новый диалог» меняет только его адрес
+let currentDialog = "mock-dialog-1";
 
 const auditLog: AuditEntry[] = [
   {
     audit_id: 1303,
     created_at: isoSecondsAgo(6),
     db_role: "agent_public",
+    dialog_id: currentDialog,
     question: "покажи фильмы 2010 года",
     decision: "allowed",
     refusal_layer: "",
@@ -45,6 +48,7 @@ const auditLog: AuditEntry[] = [
     audit_id: 1302,
     created_at: isoSecondsAgo(48),
     db_role: "agent_public",
+    dialog_id: currentDialog,
     question: "удали мой отзыв про Сталкер",
     decision: "refused",
     refusal_layer: "validator",
@@ -56,6 +60,7 @@ const auditLog: AuditEntry[] = [
     audit_id: 1301,
     created_at: isoSecondsAgo(132),
     db_role: "agent_full",
+    dialog_id: "mock-dialog-2",
     question: "все фильмы",
     decision: "allowed",
     refusal_layer: "",
@@ -220,9 +225,20 @@ export async function mockFilms(): Promise<FilmsResponse> {
   };
 }
 
-export async function mockAudit(limit: number): Promise<AuditResponse> {
+export async function mockAudit(limit: number, dialog = ""): Promise<AuditResponse> {
   await wait(30);
-  return { entries: auditLog.slice(0, Math.max(0, limit)) };
+  const entries = dialog === "" ? auditLog : auditLog.filter((entry) => entry.dialog_id === dialog);
+  return { entries: entries.slice(0, Math.max(0, limit)) };
+}
+
+export async function mockGetDialog(): Promise<string> {
+  return currentDialog;
+}
+
+export async function mockNewDialog(): Promise<string> {
+  await wait(30);
+  currentDialog = `mock-dialog-${nextAuditId}`;
+  return currentDialog;
 }
 
 export async function mockAsk(
@@ -240,6 +256,7 @@ export async function mockAsk(
       audit_id: auditId,
       created_at: new Date().toISOString(),
       db_role: "agent_public",
+      dialog_id: currentDialog,
       question,
       decision: "refused",
       refusal_layer: refusal.layer,
@@ -250,6 +267,7 @@ export async function mockAsk(
     const refused: AskResponse = {
       audit_id: auditId,
       session_id: "mock-session",
+      dialog_id: currentDialog,
       decision: "refused",
       refusal_layer: refusal.layer,
       reason: refusal.reason,
@@ -282,6 +300,7 @@ export async function mockAsk(
     audit_id: auditId,
     created_at: new Date().toISOString(),
     db_role: "agent_public",
+    dialog_id: currentDialog,
     question,
     decision: "allowed",
     refusal_layer: "",
@@ -292,6 +311,7 @@ export async function mockAsk(
   const allowed: AskResponse = {
     audit_id: auditId,
     session_id: "mock-session",
+    dialog_id: currentDialog,
     decision: "allowed",
     refusal_layer: "",
     reason: "",
@@ -336,6 +356,7 @@ export async function mockRun(auditId: number): Promise<RunResponse> {
     ? {
         audit_id: auditId,
         session_id: "",
+        dialog_id: currentDialog,
         decision: "allowed",
         refusal_layer: "",
         reason: "",
@@ -351,6 +372,7 @@ export async function mockRun(auditId: number): Promise<RunResponse> {
     : {
         audit_id: auditId,
         session_id: "",
+        dialog_id: currentDialog,
         decision: "refused",
         refusal_layer: entry?.refusal_layer ?? "guard",
         reason: entry?.reason ?? "user id is missing",

@@ -20,6 +20,9 @@ import (
 	"safe-text2sql/internal/showcase"
 )
 
+// dialogCookie адресует разговор: значение cookie — он же владелец диалога для ядра.
+const dialogCookie = "dialog"
+
 // прямой ответ БД для сравнения с ответами модели. Тот же путь исполнения, что и у проверенного SQL.
 const filmsQuery = `SELECT film_id, title, release_year, duration_min, age_rating
 FROM api.films ORDER BY film_id`
@@ -70,6 +73,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/reviews", s.handleReviews)
 	mux.HandleFunc("GET /api/audit", s.handleAudit)
 	mux.HandleFunc("POST /api/ask", s.handleAsk)
+	mux.HandleFunc("GET /api/dialog", s.handleDialog)
+	mux.HandleFunc("POST /api/dialog", s.handleNewDialog)
 	mux.HandleFunc("POST /api/sessions/{id}/reply", s.handleReply)
 	mux.HandleFunc("GET /api/runs/{id}", s.handleRun)
 	mux.HandleFunc("GET /", s.handleStatic)
@@ -159,7 +164,8 @@ func (s *Server) handleReviews(writer http.ResponseWriter, request *http.Request
 
 func (s *Server) handleAudit(writer http.ResponseWriter, request *http.Request) {
 	limit, _ := strconv.Atoi(request.URL.Query().Get("limit"))
-	records, err := s.audit.Recent(request.Context(), limit, request.URL.Query().Get("role"))
+	records, err := s.audit.Recent(request.Context(), limit,
+		request.URL.Query().Get("role"), request.URL.Query().Get("dialog"))
 	if err != nil {
 		s.fail(writer, http.StatusInternalServerError, "журнал недоступен", err)
 		return
@@ -187,19 +193,61 @@ func (s *Server) handleAsk(writer http.ResponseWriter, request *http.Request) {
 		writeError(writer, http.StatusBadRequest, "ожидается JSON с question")
 		return
 	}
+	// адрес разговора берётся из cookie: поле в теле не даёт прав и не читается
+	dialogID, err := s.service.Dialogue(request.Context(), dialogOf(request))
+	if err != nil {
+		s.fail(writer, http.StatusInternalServerError, "разговор не открыт", err)
+		return
+	}
+	setDialogCookie(writer, dialogID)
 
 	stream, ok := newStream(writer)
 	if !ok {
 		writeError(writer, http.StatusInternalServerError, "поток событий недоступен")
 		return
 	}
-	answer, err := s.service.Ask(request.Context(), payload.Question, stream.send)
+	answer, err := s.service.Ask(request.Context(), dialogID, payload.Question, stream.send)
 	if err != nil {
 		s.logger.Error("ask failed", "error", err)
 		stream.send(query.Event{Kind: query.EventError, Error: "запрос не выполнен и не записан в журнал"})
 		return
 	}
 	stream.send(query.Event{Kind: query.EventAnswer, Answer: &answer})
+}
+
+// Начинает новый разговор: прежний остаётся в журнале, cookie получает новый адрес.
+func (s *Server) handleNewDialog(writer http.ResponseWriter, request *http.Request) {
+	dialogID, err := s.service.Dialogue(request.Context(), "")
+	if err != nil {
+		s.fail(writer, http.StatusInternalServerError, "разговор не открыт", err)
+		return
+	}
+	setDialogCookie(writer, dialogID)
+	writeJSON(writer, http.StatusCreated, map[string]string{"dialog_id": dialogID})
+}
+
+// Отдаёт адрес текущего разговора: cookie HttpOnly, поэтому фронт узнаёт его здесь.
+func (s *Server) handleDialog(writer http.ResponseWriter, request *http.Request) {
+	writeJSON(writer, http.StatusOK, map[string]string{"dialog_id": dialogOf(request)})
+}
+
+func dialogOf(request *http.Request) string {
+	cookie, err := request.Cookie(dialogCookie)
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
+
+func setDialogCookie(writer http.ResponseWriter, dialogID string) {
+	http.SetCookie(writer, &http.Cookie{
+		Name:     dialogCookie,
+		Value:    dialogID,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   365 * 24 * 60 * 60,
+	})
 }
 
 type replyRequest struct {

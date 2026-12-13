@@ -116,6 +116,17 @@ button:disabled {
   color: var(--muted);
 }
 
+.ask-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ask-actions .ask-form {
+  flex: 1;
+  min-width: 0;
+}
+
 .ask-row {
   display: flex;
   gap: 8px;
