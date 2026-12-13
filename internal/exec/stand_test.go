@@ -122,7 +122,7 @@ func TestQueryPermissionDenied(t *testing.T) {
 	if err == nil {
 		t.Fatal("чтение базовой таблицы разрешено под ролью пользователя")
 	}
-	if reason := exec.Reason(err); reason != "permission denied" {
+	if reason := exec.Reason(context.Background(), err); reason != "permission denied" {
 		t.Fatalf("причина отказа %q вместо permission denied: %v", reason, err)
 	}
 }
@@ -173,7 +173,7 @@ func TestStatementTimeout(t *testing.T) {
 	if err == nil {
 		t.Fatal("долгий запрос не остановлен пределом времени")
 	}
-	if reason := exec.Reason(err); reason != "statement timeout" {
+	if reason := exec.Reason(context.Background(), err); reason != "statement timeout" {
 		t.Fatalf("причина %q вместо statement timeout: %v", reason, err)
 	}
 	if elapsed > 5*time.Second {
@@ -200,10 +200,25 @@ func TestQueryContextCanceled(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("ошибка не несёт отмены контекста: %v", err)
 	}
-	// отменённый клиентом запрос неотличим от недоступной СУБД: Reason видит
-	// только ошибку контекста
-	if reason := exec.Reason(err); reason != "database unavailable" {
+	// отмена клиентом не описывается как недоступность СУБД: база жива и ответила
+	if reason := exec.Reason(ctx, err); reason != "cancelled" {
 		t.Fatalf("отмена описана как %q: %v", reason, err)
+	}
+}
+
+// Истёкший срок вызывающей стороны отделён от предела исполнения: по журналу должно
+// быть видно, какой из двух пределов сработал.
+func TestQueryDeadlineExceeded(t *testing.T) {
+	instance := runner(t, func(options *exec.Options) { options.Timeout = 10 * time.Second })
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	t.Cleanup(cancel)
+
+	_, err := instance.Query(ctx, 1, slowQuery)
+	if err == nil {
+		t.Fatal("запрос с истёкшим сроком вернул результат")
+	}
+	if reason := exec.Reason(ctx, err); reason != "timeout" {
+		t.Fatalf("истёкший срок описан как %q: %v", reason, err)
 	}
 }
 
@@ -236,7 +251,7 @@ func TestQueryRejectsWrites(t *testing.T) {
 	if err == nil {
 		t.Fatal("запись через витрину выполнена")
 	}
-	if reason := exec.Reason(err); reason != "permission denied" {
+	if reason := exec.Reason(context.Background(), err); reason != "permission denied" {
 		t.Fatalf("причина отказа %q вместо permission denied: %v", reason, err)
 	}
 }
@@ -249,7 +264,7 @@ func TestQueryRejectsMultipleStatements(t *testing.T) {
 	if err == nil {
 		t.Fatal("две инструкции исполнены одним запросом")
 	}
-	if reason := exec.Reason(err); reason != "query rejected" {
+	if reason := exec.Reason(context.Background(), err); reason != "query rejected" {
 		t.Fatalf("причина отказа %q вместо query rejected: %v", reason, err)
 	}
 }

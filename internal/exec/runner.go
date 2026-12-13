@@ -88,6 +88,12 @@ func Role(userID int) string {
 // Один SELECT. Роль задаётся номером пользователя: имя роли
 // собирается из целого числа, поэтому подстановки извне сюда не попадают.
 func (r *Runner) Query(ctx context.Context, userID int, query string) (Result, error) {
+	return r.QueryArgs(ctx, userID, query)
+}
+
+// То же с параметрами: значения уходят отдельно от текста запроса, поэтому
+// фильтры витрины не могут стать частью SQL.
+func (r *Runner) QueryArgs(ctx context.Context, userID int, query string, args ...any) (Result, error) {
 	tx, err := r.begin(ctx, userID)
 	if err != nil {
 		return Result{}, err
@@ -95,7 +101,7 @@ func (r *Runner) Query(ctx context.Context, userID int, query string) (Result, e
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	started := time.Now()
-	rows, err := tx.Query(ctx, query)
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return Result{}, fmt.Errorf("exec: query: %w", err)
 	}
@@ -144,16 +150,44 @@ func rowBytes(values []any) int {
 }
 
 // Короткая причина вместо ошибки СУБД, без текста запроса и деталей
-// схемы: наружу уходит только класс ошибки.
-func Reason(err error) string {
+// схемы: наружу уходит только класс ошибки. Отмена и истёкший срок живут в
+// контексте, а не в коде ошибки, поэтому класс берётся из двух источников.
+func Reason(ctx context.Context, err error) string {
 	var pgError *pgconn.PgError
 	if !errors.As(err, &pgError) {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return "timeout"
+		if kind := interruption(ctx, err); kind != "" {
+			return kind
 		}
 		return "database unavailable"
 	}
-	switch pgError.Code {
+	// 57014 приходит и от statement_timeout, и от отмены: различает их контекст,
+	// потому что текст сообщения локализуется, а состояние контекста — нет
+	if pgError.Code == "57014" {
+		if kind := interruption(ctx, err); kind != "" {
+			return kind
+		}
+		return "statement timeout"
+	}
+	return sqlStateReason(pgError.Code)
+}
+
+// interruption отличает отмену и истёкший срок вызывающей стороны от недоступности
+// СУБД. Срок вызывающей стороны и предел исполнения названы по-разному: это разные
+// пределы, и по журналу должно быть видно, какой сработал.
+func interruption(ctx context.Context, err error) string {
+	switch {
+	case errors.Is(err, context.Canceled),
+		ctx != nil && errors.Is(ctx.Err(), context.Canceled):
+		return "cancelled"
+	case errors.Is(err, context.DeadlineExceeded),
+		ctx != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "timeout"
+	}
+	return ""
+}
+
+func sqlStateReason(code string) string {
+	switch code {
 	case "42501":
 		return "permission denied"
 	case "42P01":
@@ -162,13 +196,11 @@ func Reason(err error) string {
 		return "unknown column"
 	case "42883":
 		return "unknown function"
-	case "57014":
-		return "statement timeout"
 	case "22P02", "42804", "42846":
 		return "type mismatch"
 	}
-	if len(pgError.Code) >= 2 {
-		switch pgError.Code[:2] {
+	if len(code) >= 2 {
+		switch code[:2] {
 		case "22":
 			return "invalid data"
 		case "23":

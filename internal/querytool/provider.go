@@ -157,7 +157,7 @@ func (p *Provider) run(ctx context.Context, raw string) Outcome {
 	result, err := p.runner.Query(ctx, p.userID, canonical)
 	if err != nil {
 		outcome.Layer = audit.LayerDatabase
-		outcome.Reason = exec.Reason(err)
+		outcome.Reason = exec.Reason(ctx, err)
 		outcome.DurationMS = int(time.Since(started).Milliseconds())
 		return outcome
 	}

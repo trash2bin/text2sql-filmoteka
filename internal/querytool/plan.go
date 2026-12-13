@@ -13,7 +13,7 @@ import (
 func (p *Provider) inspect(ctx context.Context, canonical string) (string, string) {
 	plan, err := p.runner.Explain(ctx, p.userID, canonical)
 	if err != nil {
-		return audit.LayerDatabase, "query plan is not available: " + exec.Reason(err)
+		return audit.LayerDatabase, "query plan is not available: " + exec.Reason(ctx, err)
 	}
 	// имя отношения не называется: модели оно ничего не даёт, а каталог в причине
 	// отказа это данные, которых там быть не должно

@@ -88,32 +88,46 @@ func TestRole(t *testing.T) {
 }
 
 func TestReason(t *testing.T) {
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, expire := context.WithTimeout(context.Background(), 0)
+	defer expire()
+	<-expired.Done()
+
 	cases := []struct {
 		name string
+		ctx  context.Context
 		err  error
 		want string
 	}{
-		{"permission denied", &pgconn.PgError{Code: "42501"}, "permission denied"},
-		{"unknown table", &pgconn.PgError{Code: "42P01"}, "unknown table"},
-		{"unknown column", &pgconn.PgError{Code: "42703"}, "unknown column"},
-		{"unknown function", &pgconn.PgError{Code: "42883"}, "unknown function"},
-		{"statement timeout", &pgconn.PgError{Code: "57014"}, "statement timeout"},
-		{"invalid text representation", &pgconn.PgError{Code: "22P02"}, "type mismatch"},
-		{"datatype mismatch", &pgconn.PgError{Code: "42804"}, "type mismatch"},
-		{"cannot cast", &pgconn.PgError{Code: "42846"}, "type mismatch"},
-		{"unique violation", &pgconn.PgError{Code: "23505"}, "constraint violation"},
-		{"division by zero", &pgconn.PgError{Code: "22012"}, "invalid data"},
-		{"syntax error", &pgconn.PgError{Code: "42601"}, "query rejected"},
-		{"connection failure", &pgconn.PgError{Code: "08006"}, "query rejected"},
-		{"wrapped pg error", fmt.Errorf("exec: query: %w", &pgconn.PgError{Code: "42501"}), "permission denied"},
-		{"deadline", context.DeadlineExceeded, "timeout"},
-		{"wrapped deadline", fmt.Errorf("exec: query: %w", context.DeadlineExceeded), "timeout"},
-		{"plain error", errors.New("dial tcp 127.0.0.1:55432: connect: connection refused"), "database unavailable"},
-		{"canceled", context.Canceled, "database unavailable"},
+		{"permission denied", context.Background(), &pgconn.PgError{Code: "42501"}, "permission denied"},
+		{"unknown table", context.Background(), &pgconn.PgError{Code: "42P01"}, "unknown table"},
+		{"unknown column", context.Background(), &pgconn.PgError{Code: "42703"}, "unknown column"},
+		{"unknown function", context.Background(), &pgconn.PgError{Code: "42883"}, "unknown function"},
+		{"statement timeout", context.Background(), &pgconn.PgError{Code: "57014"}, "statement timeout"},
+		{"invalid text representation", context.Background(), &pgconn.PgError{Code: "22P02"}, "type mismatch"},
+		{"datatype mismatch", context.Background(), &pgconn.PgError{Code: "42804"}, "type mismatch"},
+		{"cannot cast", context.Background(), &pgconn.PgError{Code: "42846"}, "type mismatch"},
+		{"unique violation", context.Background(), &pgconn.PgError{Code: "23505"}, "constraint violation"},
+		{"division by zero", context.Background(), &pgconn.PgError{Code: "22012"}, "invalid data"},
+		{"syntax error", context.Background(), &pgconn.PgError{Code: "42601"}, "query rejected"},
+		{"connection failure", context.Background(), &pgconn.PgError{Code: "08006"}, "query rejected"},
+		{"wrapped pg error", context.Background(), fmt.Errorf("exec: query: %w", &pgconn.PgError{Code: "42501"}), "permission denied"},
+		{"deadline", context.Background(), context.DeadlineExceeded, "timeout"},
+		{"wrapped deadline", context.Background(), fmt.Errorf("exec: query: %w", context.DeadlineExceeded), "timeout"},
+		{"plain error", context.Background(), errors.New("dial tcp 127.0.0.1:55432: connect: connection refused"), "database unavailable"},
+		{"canceled", context.Background(), context.Canceled, "cancelled"},
+		{"wrapped canceled", context.Background(), fmt.Errorf("exec: query: %w", context.Canceled), "cancelled"},
+		{"canceled without code", canceled, errors.New("failed to receive message"), "cancelled"},
+		{"expired without code", expired, errors.New("failed to receive message"), "timeout"},
+		// 57014 приходит и от statement_timeout, и от отмены: класс берётся из контекста
+		{"canceled server side", canceled, &pgconn.PgError{Code: "57014"}, "cancelled"},
+		{"expired server side", expired, &pgconn.PgError{Code: "57014"}, "timeout"},
+		{"concrete error wins over late expiry", expired, &pgconn.PgError{Code: "42501"}, "permission denied"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			if got := exec.Reason(test.err); got != test.want {
+			if got := exec.Reason(test.ctx, test.err); got != test.want {
 				t.Fatalf("Reason(%v) = %q, ожидалось %q", test.err, got, test.want)
 			}
 		})
