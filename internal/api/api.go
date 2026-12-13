@@ -18,6 +18,7 @@ import (
 	"safe-text2sql/internal/catalog"
 	"safe-text2sql/internal/exec"
 	"safe-text2sql/internal/query"
+	"safe-text2sql/internal/showcase"
 )
 
 // прямой ответ БД для сравнения с ответами модели. Тот же путь исполнения, что и у проверенного SQL.
@@ -25,38 +26,42 @@ const filmsQuery = `SELECT film_id, title, release_year, duration_min, age_ratin
 FROM api.films ORDER BY film_id`
 
 type Server struct {
-	service *query.Service
-	runner  *exec.Runner
-	audit   *audit.Writer
-	users   *catalog.Users
-	static  string
-	logger  *slog.Logger
+	service  *query.Service
+	runner   *exec.Runner
+	audit    *audit.Writer
+	users    *catalog.Users
+	showcase *showcase.Reader
+	static   string
+	logger   *slog.Logger
 }
 
 type Options struct {
-	Service *query.Service
-	Runner  *exec.Runner
-	Audit   *audit.Writer
-	Users   *catalog.Users
-	Static  string
-	Logger  *slog.Logger
+	Service  *query.Service
+	Runner   *exec.Runner
+	Audit    *audit.Writer
+	Users    *catalog.Users
+	Showcase *showcase.Reader
+	Static   string
+	Logger   *slog.Logger
 }
 
 func New(options Options) (*Server, error) {
-	if options.Service == nil || options.Runner == nil || options.Audit == nil || options.Users == nil {
-		return nil, errors.New("api: service, runner, audit and users are required")
+	if options.Service == nil || options.Runner == nil || options.Audit == nil ||
+		options.Users == nil || options.Showcase == nil {
+		return nil, errors.New("api: service, runner, audit, users and showcase are required")
 	}
 	logger := options.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &Server{
-		service: options.Service,
-		runner:  options.Runner,
-		audit:   options.Audit,
-		users:   options.Users,
-		static:  options.Static,
-		logger:  logger,
+		service:  options.Service,
+		runner:   options.Runner,
+		audit:    options.Audit,
+		users:    options.Users,
+		showcase: options.Showcase,
+		static:   options.Static,
+		logger:   logger,
 	}, nil
 }
 
@@ -64,6 +69,10 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/users", s.handleUsers)
 	mux.HandleFunc("GET /api/films", s.handleFilms)
+	mux.HandleFunc("GET /api/catalog", s.handleCatalog)
+	mux.HandleFunc("GET /api/films/{id}", s.handleFilm)
+	mux.HandleFunc("GET /api/collections", s.handleCollections)
+	mux.HandleFunc("GET /api/reviews", s.handleReviews)
 	mux.HandleFunc("GET /api/audit", s.handleAudit)
 	mux.HandleFunc("POST /api/ask", s.handleAsk)
 	mux.HandleFunc("POST /api/sessions/{id}/reply", s.handleReply)
@@ -97,8 +106,7 @@ func (s *Server) handleFilms(writer http.ResponseWriter, request *http.Request) 
 	}
 	result, err := s.runner.Query(request.Context(), userID, filmsQuery)
 	if err != nil {
-		s.logger.Warn("films query failed", "error", err)
-		writeError(writer, http.StatusInternalServerError, exec.Reason(err))
+		s.fail(writer, http.StatusInternalServerError, "фильмы недоступны", err)
 		return
 	}
 	writeJSON(writer, http.StatusOK, rowsResponse{
@@ -108,6 +116,94 @@ func (s *Server) handleFilms(writer http.ResponseWriter, request *http.Request) 
 		Truncated:  result.Truncated,
 		DurationMS: int(result.Duration.Milliseconds()),
 	})
+}
+
+// Каталог отдаёт и строки, и списки для фильтров: три запроса на открытие
+// страницы вместо одного не нужны, а фильтры на фронте склеивать нечем.
+func (s *Server) handleCatalog(writer http.ResponseWriter, request *http.Request) {
+	userID, err := userFrom(request)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "нужен user_id")
+		return
+	}
+	year, _ := strconv.Atoi(request.URL.Query().Get("year"))
+	page, err := s.showcase.Catalog(request.Context(), userID, showcase.Filters{
+		Genre:   request.URL.Query().Get("genre"),
+		Country: request.URL.Query().Get("country"),
+		Year:    year,
+		Search:  request.URL.Query().Get("q"),
+	})
+	if err != nil {
+		s.fail(writer, http.StatusInternalServerError, "каталог недоступен", err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, page)
+}
+
+func (s *Server) handleFilm(writer http.ResponseWriter, request *http.Request) {
+	userID, err := userFrom(request)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "нужен user_id")
+		return
+	}
+	filmID, err := strconv.Atoi(request.PathValue("id"))
+	if err != nil || filmID < 1 {
+		writeError(writer, http.StatusBadRequest, "нужен номер фильма")
+		return
+	}
+	card, err := s.showcase.Film(request.Context(), userID, filmID)
+	if errors.Is(err, showcase.ErrNotFound) {
+		writeError(writer, http.StatusNotFound, "фильм не найден")
+		return
+	}
+	if err != nil {
+		s.fail(writer, http.StatusInternalServerError, "карточка фильма недоступна", err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, card)
+}
+
+func (s *Server) handleCollections(writer http.ResponseWriter, request *http.Request) {
+	userID, err := userFrom(request)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "нужен user_id")
+		return
+	}
+	collections, err := s.showcase.Collections(request.Context(), userID)
+	if err != nil {
+		s.fail(writer, http.StatusInternalServerError, "коллекции недоступны", err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"collections": collections})
+}
+
+func (s *Server) handleReviews(writer http.ResponseWriter, request *http.Request) {
+	userID, err := userFrom(request)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "нужен user_id")
+		return
+	}
+	filmID, err := strconv.Atoi(request.URL.Query().Get("film_id"))
+	if err != nil || filmID < 1 {
+		writeError(writer, http.StatusBadRequest, "нужен номер фильма")
+		return
+	}
+	reviews, err := s.showcase.Reviews(request.Context(), userID, filmID)
+	if err != nil {
+		s.fail(writer, http.StatusInternalServerError, "отзывы недоступны", err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"reviews": reviews})
+}
+
+// Номер пользователя один и тот же во всех запросах витрины, поэтому разбирается
+// одной функцией: разошедшиеся проверки дали бы разные коды на один и тот же вход.
+func userFrom(request *http.Request) (int, error) {
+	userID, err := strconv.Atoi(request.URL.Query().Get("user_id"))
+	if err != nil || userID < 1 {
+		return 0, errors.New("api: user_id is missing")
+	}
+	return userID, nil
 }
 
 func (s *Server) handleAudit(writer http.ResponseWriter, request *http.Request) {

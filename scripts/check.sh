@@ -33,6 +33,9 @@ if [ -n "$unformatted" ]; then
     exit 1
 fi
 
+step "спеки"
+openspec validate --all --strict
+
 step "фронт: типы и сборка"
 (cd web && npm run build)
 
@@ -56,4 +59,5 @@ step "сценарии прав"
 step "тесты со стендом"
 # -count=1: кеш go test не знает о состоянии СУБД, гейт обязан перепроверить
 # -race: тул исполняется горутиной ядра, поэтому писатель в поток и в ход прогона обязан быть один
-REQUIRE_STAND=1 go test -race -count=1 ./...
+# -p 1: у ролей стенда есть предел соединений, и пакеты, идущие врозь, упираются в него
+REQUIRE_STAND=1 go test -race -count=1 -p 1 ./...

@@ -25,6 +25,7 @@ type Config struct {
 	WorkMemKB      int
 	SearchPath     string
 	PromptRules    bool
+	AdminMode      bool
 	QuestionMax    int
 	AskTimeout     time.Duration
 	ReplyTimeout   time.Duration
@@ -65,6 +66,7 @@ func Load() (Config, error) {
 		WorkMemKB:      values.integer("WORK_MEM_KB", 4096),
 		SearchPath:     env("SEARCH_PATH", "api, pg_catalog"),
 		PromptRules:    values.on("PROMPT_RULES", true),
+		AdminMode:      values.on("ADMIN_MODE", false),
 		QuestionMax:    values.integer("QUESTION_MAX_RUNES", 500),
 		AskTimeout:     values.millis("ASK_TIMEOUT_MS", 60000),
 		ReplyTimeout:   values.millis("REPLY_TIMEOUT_MS", 600000),

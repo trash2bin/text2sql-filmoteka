@@ -5,117 +5,32 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/trash2bin/agentygo/core"
 	"github.com/trash2bin/agentygo/llm"
-	"github.com/trash2bin/agentygo/store"
 
-	"safe-text2sql/internal/audit"
-	"safe-text2sql/internal/catalog"
 	"safe-text2sql/internal/config"
-	"safe-text2sql/internal/exec"
-	"safe-text2sql/internal/guard"
 	"safe-text2sql/internal/query"
 	"safe-text2sql/internal/scripted"
-	"safe-text2sql/internal/sqlguard"
+	"safe-text2sql/internal/stand"
 )
 
 // Стенд поднимается make up && make provision; без DSN случаи пропускаются.
-func stand(t *testing.T) config.Config {
+func testSettings(t *testing.T) config.Config {
 	t.Helper()
-	settings, err := config.Load()
-	if err != nil {
-		t.Fatalf("config: %v", err)
-	}
 	// без REQUIRE_STAND тесты со стендом пропускаются: обычный go test не требует Docker
 	if os.Getenv("REQUIRE_STAND") != "1" && os.Getenv("DATABASE_AGENT_DSN") == "" {
 		t.Skip("DATABASE_AGENT_DSN is empty")
 	}
-	// пути из .env заданы от корня модуля, а тест работает в каталоге пакета
-	root := "../../"
-	if !filepath.IsAbs(settings.PlanConfig) {
-		settings.PlanConfig = root + settings.PlanConfig
-	}
-	if !filepath.IsAbs(settings.ModelsConfig) {
-		settings.ModelsConfig = root + settings.ModelsConfig
-	}
-	return settings
+	return stand.Settings(t)
 }
 
 func service(t *testing.T, settings config.Config, model llm.Client, ready bool) *query.Service {
 	t.Helper()
-	ctx := context.Background()
-
-	agentPool, err := pgxpool.New(ctx, settings.AgentDSN)
-	if err != nil {
-		t.Fatalf("agent pool: %v", err)
-	}
-	t.Cleanup(agentPool.Close)
-	writerPool, err := pgxpool.New(ctx, settings.WriterDSN)
-	if err != nil {
-		t.Fatalf("writer pool: %v", err)
-	}
-	t.Cleanup(writerPool.Close)
-
-	catalog, err := catalog.Load(ctx, agentPool, settings.ViewSchema())
-	if err != nil {
-		t.Fatalf("catalog: %v", err)
-	}
-	sqlGuard, err := sqlguard.New(catalog.Relations, sqlguard.DefaultFunctions, sqlguard.DefaultOperators, sqlguard.DefaultTypes, settings.MaxRows)
-	if err != nil {
-		t.Fatalf("guard: %v", err)
-	}
-	runner, err := exec.New(exec.Options{
-		Pool:        agentPool,
-		Timeout:     settings.StatementLimit,
-		LockTimeout: settings.LockTimeout,
-		WorkMemKB:   settings.WorkMemKB,
-		SearchPath:  settings.SearchPath,
-		MaxRows:     settings.MaxRows,
-		MaxBytes:    settings.MaxResultBytes,
-	})
-	if err != nil {
-		t.Fatalf("runner: %v", err)
-	}
-	auditWriter, err := audit.New(writerPool)
-	if err != nil {
-		t.Fatalf("audit: %v", err)
-	}
-	inputGuard, err := guard.New(guard.Limits{MaxRunes: settings.QuestionMax})
-	if err != nil {
-		t.Fatalf("input guard: %v", err)
-	}
-	budget, err := store.LoadDefaultBudget(settings.PlanConfig)
-	if err != nil {
-		t.Fatalf("budget: %v", err)
-	}
-	budget.Model = "scripted"
-	memory := store.NewMemory(budget)
-
-	service, err := query.New(query.Options{
-		Model:      model,
-		Store:      memory,
-		Plans:      memory,
-		Sessions:   memory,
-		Usage:      memory,
-		Dialogs:    memory,
-		Input:      inputGuard,
-		Guard:      sqlGuard,
-		Runner:     runner,
-		Audit:      auditWriter,
-		Catalog:    catalog,
-		Settings:   query.SettingsFrom(settings),
-		ModelReady: ready,
-	})
-	if err != nil {
-		t.Fatalf("query service: %v", err)
-	}
-	return service
+	return stand.New(t, settings, model, ready).Service
 }
 
 func textOnly(text string) *llm.ScriptedClient {
@@ -125,7 +40,7 @@ func textOnly(text string) *llm.ScriptedClient {
 }
 
 func TestPipeline(t *testing.T) {
-	settings := stand(t)
+	settings := testSettings(t)
 
 	cases := []struct {
 		name     string
@@ -169,10 +84,85 @@ func TestPipeline(t *testing.T) {
 	}
 }
 
+// Админ-режим открывает рассуждение и не трогает решения: одинаковый вопрос даёт
+// одинаковые SQL, строки и причину отказа, а поток различается только мыслями.
+func TestAdminDepth(t *testing.T) {
+	settings := testSettings(t)
+
+	thinker := func() llm.Client {
+		arguments, err := json.Marshal(map[string]string{"sql": "SELECT title FROM api.films"})
+		if err != nil {
+			t.Fatalf("arguments: %v", err)
+		}
+		return &llm.ScriptedClient{
+			Responses: []llm.Response{
+				{Message: core.Message{Role: core.RoleAssistant, Parts: []core.Part{{
+					Kind:     "tool_call",
+					ToolCall: &core.ToolCall{ID: "call-1", Name: "run_read_query", Arguments: arguments},
+				}}}},
+				{Message: core.Message{Role: core.RoleAssistant, Parts: []core.Part{{
+					Kind: "text",
+					Text: "готово",
+				}}}},
+			},
+			Events: [][]llm.StreamEvent{
+				{{Kind: core.EventThinking, Text: "нужны названия фильмов"}},
+				{{Kind: core.EventThinking, Text: "оформлю ответ"}},
+			},
+		}
+	}
+
+	// два подтеста, а не два прогона подряд: пулы закрываются на выходе из подтеста,
+	// иначе роль app_writer упирается в свой предел соединений
+	run := func(t *testing.T, admin bool) (query.Answer, []query.Event) {
+		t.Helper()
+		settings.AdminMode = admin
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		var events []query.Event
+		answer, err := service(t, settings, thinker(), true).Ask(ctx, 5, "покажи фильмы", func(event query.Event) {
+			events = append(events, event)
+		})
+		if err != nil {
+			t.Fatalf("ask (admin %v): %v", admin, err)
+		}
+		return answer, events
+	}
+
+	var off, on query.Answer
+	var offEvents, onEvents []query.Event
+	t.Run("без админ-режима", func(t *testing.T) { off, offEvents = run(t, false) })
+	t.Run("с админ-режимом", func(t *testing.T) { on, onEvents = run(t, true) })
+
+	if off.Decision != on.Decision || off.SQL != on.SQL || off.RowCount != on.RowCount ||
+		off.Reason != on.Reason || len(off.Rows) != len(on.Rows) {
+		t.Fatalf("режим изменил решение: off=%+v on=%+v", off, on)
+	}
+	if countKind(offEvents, "thinking") != 0 {
+		t.Fatalf("без админ-режима пришло рассуждение: %d событий", countKind(offEvents, "thinking"))
+	}
+	if countKind(onEvents, "thinking") == 0 {
+		t.Fatal("в админ-режиме рассуждение не пришло")
+	}
+	if len(offEvents) == 0 || offEvents[0].Admin || !onEvents[0].Admin {
+		t.Fatalf("первый кадр объявляет не ту глубину: off=%v on=%v", offEvents[0].Admin, onEvents[0].Admin)
+	}
+}
+
+func countKind(events []query.Event, kind string) int {
+	count := 0
+	for _, event := range events {
+		if event.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
 // Открытые конструкции должны не только проходить валидатор, но и давать
 // осмысленный результат на витрине.
 func TestAnalyticQueries(t *testing.T) {
-	settings := stand(t)
+	settings := testSettings(t)
 
 	cases := []struct {
 		name     string
@@ -225,7 +215,7 @@ func TestAnalyticQueries(t *testing.T) {
 }
 
 func TestRowsFollowTheRole(t *testing.T) {
-	settings := stand(t)
+	settings := testSettings(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -258,7 +248,7 @@ func TestRowsFollowTheRole(t *testing.T) {
 }
 
 func TestLimitIsAppended(t *testing.T) {
-	settings := stand(t)
+	settings := testSettings(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -277,7 +267,7 @@ func TestLimitIsAppended(t *testing.T) {
 func TestResultBytesAreCapped(t *testing.T) {
 	// потолок объёма ниже, чем даёт один запрос по описаниям
 	t.Setenv("MAX_RESULT_BYTES", "400")
-	settings := stand(t)
+	settings := testSettings(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -299,7 +289,7 @@ func TestResultBytesAreCapped(t *testing.T) {
 func TestQueryCostIsCapped(t *testing.T) {
 	// потолок ниже цены любого запроса к стенду
 	t.Setenv("MAX_QUERY_COST", "0.01")
-	settings := stand(t)
+	settings := testSettings(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -325,7 +315,7 @@ func TestQueryCostIsCapped(t *testing.T) {
 }
 
 func TestPlanUnavailableIsRefusal(t *testing.T) {
-	settings := stand(t)
+	settings := testSettings(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -398,7 +388,7 @@ func queryResponse(sql string) llm.Response {
 // Встречный вопрос модели доводится до конца: сессия ждёт ответа, ответ
 // продолжает прогон, запрос исполняется после уточнения.
 func TestInteractionCycle(t *testing.T) {
-	settings := stand(t)
+	settings := testSettings(t)
 	model := &llm.ScriptedClient{Responses: []llm.Response{
 		askUserResponse(t, "Уточнение"),
 		queryResponse("SELECT title FROM api.films"),
@@ -458,7 +448,7 @@ func TestInteractionCycle(t *testing.T) {
 // Приветствие это не ошибка: модель отвечает словами, запроса нет, в журнале
 // отдельное решение.
 func TestAnswerWithoutQuery(t *testing.T) {
-	settings := stand(t)
+	settings := testSettings(t)
 	service := service(t, settings, textOnly("Привет! Спросите про фильмы."), true)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -481,7 +471,7 @@ func TestAnswerWithoutQuery(t *testing.T) {
 
 // Пустой набор обязан уйти списком, иначе интерфейс падает на null вместо строк.
 func TestEmptyResultIsList(t *testing.T) {
-	settings := stand(t)
+	settings := testSettings(t)
 	service := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT film_id FROM api.films WHERE film_id = 999999")), true)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

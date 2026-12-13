@@ -7,7 +7,7 @@ interface Props {
 }
 
 interface Step {
-  kind: "text" | "tool" | "note";
+  kind: "text" | "thinking" | "tool" | "note";
   callId?: string;
   text: string;
   tool?: string;
@@ -34,6 +34,17 @@ function toSteps(events: StreamEvent[]): Step[] {
       case "text":
         text += event.text ?? "";
         break;
+      // рассуждение приходит только в админ-режиме и приходит дельтами
+      case "thinking": {
+        flushText();
+        const last = steps[steps.length - 1];
+        if (last !== undefined && last.kind === "thinking") {
+          last.text += event.text ?? "";
+          break;
+        }
+        steps.push({ kind: "thinking", text: event.text ?? "" });
+        break;
+      }
       case "tool_args_delta": {
         flushText();
         const callId = event.tool_call_id ?? "";
@@ -116,10 +127,16 @@ export function TracePanel({ events }: Props) {
   return (
     <ol className="trace">
       {steps.map((step, index) => (
-        <li className={`trace-step trace-${step.kind}`} key={index}>
+        <li className="trace-step" data-kind={step.kind} key={index}>
           {step.kind === "text" && (
             <div className="trace-text">
               <Markdown text={step.text} />
+            </div>
+          )}
+          {step.kind === "thinking" && (
+            <div className="trace-thinking">
+              <span className="trace-label">рассуждение</span>
+              {step.text}
             </div>
           )}
           {step.kind === "note" && <p className="trace-note">{step.text}</p>}

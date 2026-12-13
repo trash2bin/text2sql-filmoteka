@@ -2,12 +2,19 @@ import type {
   AskResponse,
   AuditEntry,
   AuditResponse,
+  CatalogFilters,
+  CatalogPage,
+  Collection,
+  Film,
+  FilmCard,
   FilmsResponse,
   RefusalLayer,
+  Review,
   RunResponse,
   StreamEvent,
   UsersResponse,
 } from "./api";
+import { CARD, COLLECTIONS, FILMS as SHOWCASE, GENRES, COUNTRIES, YEARS } from "./mockup/fixtures";
 
 const USERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
@@ -132,6 +139,81 @@ function answerFor(question: string): AnswerShape {
   };
 }
 
+// Витрина в моке берёт те же данные, что и макет вёрстки: одна копия двенадцати
+// фильмов на весь фронт.
+function filmOf(id: number): Film {
+  const source = SHOWCASE.find((film) => film.id === id) ?? SHOWCASE[0];
+  if (source === undefined) {
+    throw new Error("мок без фильмов");
+  }
+  return {
+    film_id: source.id,
+    title: source.title,
+    release_year: source.year,
+    duration_min: source.minutes,
+    age_rating: source.age,
+    genres: source.genres.join(", "),
+    countries: source.countries.join(", "),
+    description: source.description ?? "",
+  };
+}
+
+export async function mockCatalog(_userId: number, filters: CatalogFilters): Promise<CatalogPage> {
+  const films = SHOWCASE.filter((film) => {
+    if (filters.genre !== undefined && filters.genre !== "" && !film.genres.includes(filters.genre)) {
+      return false;
+    }
+    if (filters.country !== undefined && filters.country !== "" && !film.countries.includes(filters.country)) {
+      return false;
+    }
+    if (filters.year !== undefined && filters.year > 0 && film.year !== filters.year) {
+      return false;
+    }
+    if (filters.q !== undefined && filters.q !== "") {
+      return film.title.toLowerCase().includes(filters.q.toLowerCase());
+    }
+    return true;
+  });
+  return {
+    films: films.map((film) => filmOf(film.id)),
+    facets: { genres: GENRES, countries: COUNTRIES, years: YEARS },
+  };
+}
+
+export async function mockFilm(_userId: number, filmId: number): Promise<FilmCard> {
+  return {
+    film: { ...filmOf(filmId), description: CARD.film.description ?? "" },
+    directors: CARD.directors,
+    cast: CARD.cast,
+    reviews: CARD.reviews.map((review) => ({ ...review })),
+    collections: COLLECTIONS.filter((collection) => collection.films.includes(filmId)).map(
+      (collection, index) => ({
+        collection_id: index + 1,
+        user_id: collection.owner === "viewer_1" ? 1 : 3,
+        title: collection.title,
+        is_public: collection.isPublic,
+        films: "",
+        own: collection.owner === "viewer_1",
+      }),
+    ),
+  };
+}
+
+export async function mockCollections(_userId: number): Promise<Collection[]> {
+  return COLLECTIONS.map((collection, index) => ({
+    collection_id: index + 1,
+    user_id: collection.owner === "viewer_1" ? 1 : 3,
+    title: collection.title,
+    is_public: collection.isPublic,
+    films: collection.films.map((id) => filmOf(id).title).join(", "),
+    own: collection.owner === "viewer_1",
+  }));
+}
+
+export async function mockReviews(_userId: number, _filmId: number): Promise<Review[]> {
+  return CARD.reviews.map((review) => ({ ...review }));
+}
+
 export async function mockUsers(): Promise<UsersResponse> {
   await wait(40);
   return { user_ids: USERS };
@@ -191,7 +273,12 @@ export async function mockAsk(
       truncated: false,
       duration_ms: duration,
     };
-    onEvent({ kind: "session", session_id: refused.session_id });
+    // мок объявляет админ-режим: без модели рассуждение взять неоткуда
+    onEvent({ kind: "session", session_id: refused.session_id, admin: true });
+    onEvent({
+      kind: "thinking",
+      text: "Похоже, вопрос просит того, чего в витрине нет. Попробую всё равно и посмотрю на отказ.",
+    });
     onEvent({
       kind: "tool_result",
       tool_name: "run_read_query",
@@ -228,7 +315,11 @@ export async function mockAsk(
     truncated: false,
     duration_ms: duration,
   };
-  onEvent({ kind: "session", session_id: allowed.session_id });
+  onEvent({ kind: "session", session_id: allowed.session_id, admin: true });
+  onEvent({
+    kind: "thinking",
+    text: "Вопрос про фильмы: возьму название и год из витрины, соединю жанры через film_genres.",
+  });
   onEvent({ kind: "text", text: "Соберу список фильмов из витрины." });
   onEvent({ kind: "tool_args_delta", tool_name: "run_read_query", text: shape.sql });
   onEvent({

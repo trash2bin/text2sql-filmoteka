@@ -14,6 +14,65 @@ export interface FilmsResponse {
   duration_ms: number;
 }
 
+/** Витрина: строки каталога, карточка фильма, коллекции и отзывы. */
+export interface Film {
+  film_id: number;
+  title: string;
+  release_year: number;
+  duration_min: number;
+  age_rating: string;
+  genres: string;
+  countries: string;
+  description?: string;
+}
+
+export interface Facets {
+  genres: string[];
+  countries: string[];
+  years: number[];
+}
+
+export interface CatalogPage {
+  films: Film[];
+  facets: Facets;
+}
+
+export interface CatalogFilters {
+  genre?: string;
+  country?: string;
+  year?: number;
+  q?: string;
+}
+
+export interface Person {
+  name: string;
+  role?: string;
+}
+
+export interface Review {
+  author: string;
+  score: number;
+  body: string;
+  date: string;
+}
+
+export interface Collection {
+  collection_id: number;
+  user_id: number;
+  title: string;
+  is_public: boolean;
+  films: string;
+  own: boolean;
+}
+
+export interface FilmCard {
+  film: Film;
+  directors: string[];
+  cast: Person[];
+  reviews: Review[];
+  collections: Collection[];
+}
+
 export interface AuditEntry {
   audit_id: number;
   created_at: string;
@@ -109,6 +168,8 @@ export interface StreamEvent {
   tool_name?: string;
   interaction?: Interaction;
   outcome?: Outcome;
+  /** стоит только в первом кадре: сервер разрешил показывать рассуждение */
+  admin?: boolean;
   answer?: AskResponse;
   error?: string;
 }
@@ -180,6 +241,56 @@ export async function getFilms(userId: number): Promise<FilmsResponse> {
     return mock.mockFilms(userId);
   }
   return request<FilmsResponse>(`/api/films?user_id=${encodeURIComponent(userId)}`);
+}
+
+export async function getCatalog(userId: number, filters: CatalogFilters): Promise<CatalogPage> {
+  const mock = await mockModule();
+  if (mock) {
+    return mock.mockCatalog(userId, filters);
+  }
+  const query = new URLSearchParams({ user_id: String(userId) });
+  if (filters.genre !== undefined && filters.genre !== "") {
+    query.set("genre", filters.genre);
+  }
+  if (filters.country !== undefined && filters.country !== "") {
+    query.set("country", filters.country);
+  }
+  if (filters.year !== undefined && filters.year > 0) {
+    query.set("year", String(filters.year));
+  }
+  if (filters.q !== undefined && filters.q !== "") {
+    query.set("q", filters.q);
+  }
+  return request<CatalogPage>(`/api/catalog?${query.toString()}`);
+}
+
+export async function getFilm(userId: number, filmId: number): Promise<FilmCard> {
+  const mock = await mockModule();
+  if (mock) {
+    return mock.mockFilm(userId, filmId);
+  }
+  return request<FilmCard>(`/api/films/${encodeURIComponent(filmId)}?user_id=${encodeURIComponent(userId)}`);
+}
+
+export async function getCollections(userId: number): Promise<Collection[]> {
+  const mock = await mockModule();
+  if (mock) {
+    return mock.mockCollections(userId);
+  }
+  const body = await request<{ collections: Collection[] }>(
+    `/api/collections?user_id=${encodeURIComponent(userId)}`,
+  );
+  return body.collections;
+}
+
+export async function getReviews(userId: number, filmId: number): Promise<Review[]> {
+  const mock = await mockModule();
+  if (mock) {
+    return mock.mockReviews(userId, filmId);
+  }
+  const query = `user_id=${encodeURIComponent(userId)}&film_id=${encodeURIComponent(filmId)}`;
+  const body = await request<{ reviews: Review[] }>(`/api/reviews?${query}`);
+  return body.reviews;
 }
 
 export async function getAudit(limit: number, userId: number): Promise<AuditEntry[]> {

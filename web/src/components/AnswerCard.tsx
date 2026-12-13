@@ -15,6 +15,8 @@ interface Props {
   interaction: Interaction | null;
   onReply: (payload: ReplyPayload) => void;
   replying: boolean;
+  /** ход прогона раскрыт сразу: в панели он и есть то, за чем смотрят */
+  traceOpen?: boolean;
 }
 
 export function AnswerCard({
@@ -25,6 +27,7 @@ export function AnswerCard({
   interaction,
   onReply,
   replying,
+  traceOpen = false,
 }: Props) {
   const allowed = response?.decision === "allowed";
   const refused = response?.decision === "refused";
@@ -67,7 +70,9 @@ export function AnswerCard({
 
         {response === null && events.length > 0 && <TracePanel events={events} />}
 
-        {response !== null && events.length > 0 && (
+        {response !== null && events.length > 0 && traceOpen && <TracePanel events={events} />}
+
+        {response !== null && events.length > 0 && !traceOpen && (
           <details className="details">
             <summary>ход прогона: {events.length}</summary>
             <TracePanel events={events} />

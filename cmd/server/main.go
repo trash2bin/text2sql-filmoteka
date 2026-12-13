@@ -30,6 +30,7 @@ import (
 	"safe-text2sql/internal/guard"
 	"safe-text2sql/internal/query"
 	"safe-text2sql/internal/scripted"
+	"safe-text2sql/internal/showcase"
 	"safe-text2sql/internal/sqlguard"
 )
 
@@ -144,13 +145,19 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	showcaseReader, err := showcase.New(runner)
+	if err != nil {
+		return err
+	}
+
 	server, err := api.New(api.Options{
-		Service: service,
-		Runner:  runner,
-		Audit:   auditWriter,
-		Users:   users,
-		Static:  settings.StaticDir,
-		Logger:  logger,
+		Service:  service,
+		Runner:   runner,
+		Audit:    auditWriter,
+		Users:    users,
+		Showcase: showcaseReader,
+		Static:   settings.StaticDir,
+		Logger:   logger,
 	})
 	if err != nil {
 		return err

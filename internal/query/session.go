@@ -73,8 +73,9 @@ func (s *Service) drain(ctx context.Context, service *agent.Service, session age
 			if !ok {
 				return status, failure, strings.TrimSpace(text.String())
 			}
-			// рассуждение модели не показывается и не пишется в журнал
-			if event.Kind == core.EventThinking {
+			// рассуждение уходит в поток только в админ-режиме; в журнал не пишется
+			// никогда: это разбор, а не запись решений
+			if event.Kind == core.EventThinking && !s.options.Admin {
 				continue
 			}
 			switch event.Kind {

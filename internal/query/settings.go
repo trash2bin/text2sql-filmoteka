@@ -17,6 +17,8 @@ type Settings struct {
 	ReplyTimeout  time.Duration
 	ExtraTurns    int
 	Parallelism   int
+	// Admin открывает рассуждение модели в потоке событий и ничего больше не меняет.
+	Admin bool
 }
 
 func SettingsFrom(settings config.Config) Settings {
@@ -28,5 +30,6 @@ func SettingsFrom(settings config.Config) Settings {
 		ReplyTimeout:  settings.ReplyTimeout,
 		ExtraTurns:    settings.ExtraTurns,
 		Parallelism:   settings.ToolParallel,
+		Admin:         settings.AdminMode,
 	}
 }

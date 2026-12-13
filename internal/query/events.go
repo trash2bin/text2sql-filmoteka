@@ -19,15 +19,18 @@ const (
 
 // Кадр для интерфейса: тип плюс структурные поля, прозу фронт не разбирает.
 type Event struct {
-	Kind        string             `json:"kind"`
-	SessionID   string             `json:"session_id,omitempty"`
-	Text        string             `json:"text,omitempty"`
-	ToolCallID  string             `json:"tool_call_id,omitempty"`
-	ToolName    string             `json:"tool_name,omitempty"`
-	Interaction *core.Interaction  `json:"interaction,omitempty"`
-	Outcome     *querytool.Outcome `json:"outcome,omitempty"`
-	Answer      *Answer            `json:"answer,omitempty"`
-	Error       string             `json:"error,omitempty"`
+	Kind        string            `json:"kind"`
+	SessionID   string            `json:"session_id,omitempty"`
+	Text        string            `json:"text,omitempty"`
+	ToolCallID  string            `json:"tool_call_id,omitempty"`
+	ToolName    string            `json:"tool_name,omitempty"`
+	Interaction *core.Interaction `json:"interaction,omitempty"`
+	// Admin стоит только в первом кадре: по нему интерфейс решает, рисовать ли
+	// рассуждение, и второго запроса про глубину разбора не делает.
+	Admin   bool               `json:"admin,omitempty"`
+	Outcome *querytool.Outcome `json:"outcome,omitempty"`
+	Answer  *Answer            `json:"answer,omitempty"`
+	Error   string             `json:"error,omitempty"`
 }
 
 func eventFrom(event core.Event) Event {
@@ -49,7 +52,7 @@ type Trace struct {
 }
 
 func (t *Trace) Add(event Event) {
-	if t.truncated {
+	if t.truncated || event.Kind == string(core.EventThinking) {
 		return
 	}
 	if t.coalesce(event) {

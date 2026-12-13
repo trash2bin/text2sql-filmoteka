@@ -162,7 +162,7 @@ func (s *Service) Ask(ctx context.Context, userID int, question string, emit fun
 		return s.refuse(ctx, userID, question, audit.LayerModel, "model did not answer", trace.Bytes(), started)
 	}
 	sessionID = session.ID
-	send(Event{Kind: "session"})
+	send(Event{Kind: "session", Admin: s.options.Admin})
 	s.hold(session.ID, service)
 	status, failure, text := s.drain(ctx, service, session, observations, send)
 	s.release(session.ID)

@@ -101,6 +101,30 @@ func TestPromptRulesSwitch(t *testing.T) {
 	}
 }
 
+// Глубина разбора выключена по умолчанию: рассуждение не должно уходить в интерфейс
+// без явного включения.
+func TestAdminModeSwitch(t *testing.T) {
+	settings, err := config.Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if settings.AdminMode {
+		t.Fatal("ADMIN_MODE не задан, а режим включён")
+	}
+	t.Setenv("ADMIN_MODE", "on")
+	settings, err = config.Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !settings.AdminMode {
+		t.Fatal("ADMIN_MODE=on оставил режим выключенным")
+	}
+	t.Setenv("ADMIN_MODE", "иногда")
+	if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "ADMIN_MODE") {
+		t.Fatalf("ожидалась ошибка на неизвестное значение: %v", err)
+	}
+}
+
 // Адрес провайдера не выводится из его имени: иначе опечатка в имени отправила бы
 // ключ чужому вендору, а нового провайдера ядра мы бы не узнали.
 func TestBaseURLIsNotGuessed(t *testing.T) {
