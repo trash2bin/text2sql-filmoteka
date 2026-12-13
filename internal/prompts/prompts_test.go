@@ -65,7 +65,7 @@ func TestRulesCanBeTurnedOff(t *testing.T) {
 	if !strings.Contains(text, "schema api") || !strings.Contains(text, "run_read_query") {
 		t.Fatalf("без правил должны остаться схема и тул:\n%s", text)
 	}
-	for _, rule := range []string{"One SELECT statement", "window functions", "api.current_user_id"} {
+	for _, rule := range []string{"One SELECT statement", "window functions", "public profile"} {
 		if strings.Contains(text, rule) {
 			t.Fatalf("правило %q осталось в тексте без правил", rule)
 		}

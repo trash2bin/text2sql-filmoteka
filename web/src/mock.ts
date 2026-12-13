@@ -12,11 +12,8 @@ import type {
   Review,
   RunResponse,
   StreamEvent,
-  UsersResponse,
 } from "./api";
 import { CARD, COLLECTIONS, FILMS as SHOWCASE, GENRES, COUNTRIES, YEARS } from "./mockup/fixtures";
-
-const USERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 const FILM_COLUMNS = ["film_id", "title", "release_year", "duration_min", "age_rating"];
 
@@ -36,8 +33,8 @@ const auditLog: AuditEntry[] = [
   {
     audit_id: 1303,
     created_at: isoSecondsAgo(6),
-    user_id: 5,
-    question: "покажи мои отзывы",
+    db_role: "agent_public",
+    question: "покажи фильмы 2010 года",
     decision: "allowed",
     refusal_layer: "",
     reason: "",
@@ -47,7 +44,7 @@ const auditLog: AuditEntry[] = [
   {
     audit_id: 1302,
     created_at: isoSecondsAgo(48),
-    user_id: 5,
+    db_role: "agent_public",
     question: "удали мой отзыв про Сталкер",
     decision: "refused",
     refusal_layer: "validator",
@@ -58,7 +55,7 @@ const auditLog: AuditEntry[] = [
   {
     audit_id: 1301,
     created_at: isoSecondsAgo(132),
-    user_id: 3,
+    db_role: "agent_full",
     question: "все фильмы",
     decision: "allowed",
     refusal_layer: "",
@@ -117,14 +114,14 @@ function answerFor(question: string): AnswerShape {
   }
   if (text.includes("коллекц")) {
     return {
-      sql: "SELECT collection_id, title, is_public FROM api.collections WHERE is_public OR user_id = api.current_user_id() LIMIT 50",
+      sql: "SELECT collection_id, author, title, is_public FROM api.collections WHERE is_public LIMIT 50",
       columns: ["collection_id", "title", "is_public"],
       rows: [[7, "любимое", false]],
     };
   }
   if (text.includes("список") || text.includes("смотреть")) {
     return {
-      sql: "SELECT w.film_id, f.title, w.status FROM api.watch_list w JOIN api.films f USING (film_id) WHERE w.user_id = api.current_user_id() LIMIT 50",
+      sql: "SELECT w.film_id, f.title, w.status FROM api.watch_list w JOIN api.films f USING (film_id) LIMIT 50",
       columns: ["film_id", "title", "status"],
       rows: [
         [1, "Сталкер", "completed"],
@@ -158,7 +155,7 @@ function filmOf(id: number): Film {
   };
 }
 
-export async function mockCatalog(_userId: number, filters: CatalogFilters): Promise<CatalogPage> {
+export async function mockCatalog(filters: CatalogFilters): Promise<CatalogPage> {
   const films = SHOWCASE.filter((film) => {
     if (filters.genre !== undefined && filters.genre !== "" && !film.genres.includes(filters.genre)) {
       return false;
@@ -180,7 +177,7 @@ export async function mockCatalog(_userId: number, filters: CatalogFilters): Pro
   };
 }
 
-export async function mockFilm(_userId: number, filmId: number): Promise<FilmCard> {
+export async function mockFilm(filmId: number): Promise<FilmCard> {
   return {
     film: { ...filmOf(filmId), description: CARD.film.description ?? "" },
     directors: CARD.directors,
@@ -189,37 +186,30 @@ export async function mockFilm(_userId: number, filmId: number): Promise<FilmCar
     collections: COLLECTIONS.filter((collection) => collection.films.includes(filmId)).map(
       (collection, index) => ({
         collection_id: index + 1,
-        user_id: collection.owner === "viewer_1" ? 1 : 3,
+        author: collection.owner,
         title: collection.title,
         is_public: collection.isPublic,
         films: "",
-        own: collection.owner === "viewer_1",
       }),
     ),
   };
 }
 
-export async function mockCollections(_userId: number): Promise<Collection[]> {
-  return COLLECTIONS.map((collection, index) => ({
+export async function mockCollections(): Promise<Collection[]> {
+  return COLLECTIONS.filter((collection) => collection.isPublic).map((collection, index) => ({
     collection_id: index + 1,
-    user_id: collection.owner === "viewer_1" ? 1 : 3,
+    author: collection.owner,
     title: collection.title,
     is_public: collection.isPublic,
     films: collection.films.map((id) => filmOf(id).title).join(", "),
-    own: collection.owner === "viewer_1",
   }));
 }
 
-export async function mockReviews(_userId: number, _filmId: number): Promise<Review[]> {
+export async function mockReviews(_filmId: number): Promise<Review[]> {
   return CARD.reviews.map((review) => ({ ...review }));
 }
 
-export async function mockUsers(): Promise<UsersResponse> {
-  await wait(40);
-  return { user_ids: USERS };
-}
-
-export async function mockFilms(_userId: number): Promise<FilmsResponse> {
+export async function mockFilms(): Promise<FilmsResponse> {
   await wait(80);
   return {
     columns: FILM_COLUMNS,
@@ -236,7 +226,6 @@ export async function mockAudit(limit: number): Promise<AuditResponse> {
 }
 
 export async function mockAsk(
-  userId: number,
   question: string,
   onEvent: (event: StreamEvent) => void,
 ): Promise<AskResponse> {
@@ -250,7 +239,7 @@ export async function mockAsk(
     auditLog.unshift({
       audit_id: auditId,
       created_at: new Date().toISOString(),
-      user_id: userId,
+      db_role: "agent_public",
       question,
       decision: "refused",
       refusal_layer: refusal.layer,
@@ -292,7 +281,7 @@ export async function mockAsk(
   auditLog.unshift({
     audit_id: auditId,
     created_at: new Date().toISOString(),
-    user_id: userId,
+    db_role: "agent_public",
     question,
     decision: "allowed",
     refusal_layer: "",

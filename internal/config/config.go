@@ -13,8 +13,11 @@ import (
 )
 
 type Config struct {
-	AgentDSN       string
-	WriterDSN      string
+	AgentDSN string
+	AdminDSN string
+	// AgentRole это роль, на которую переключается транзакция: agent_public или
+	// agent_full. Настройка называет режим, а не роль, чтобы опечатка роняла старт.
+	AgentRole      string
 	StaticDir      string
 	Addr           string
 	MaxRows        int
@@ -53,9 +56,10 @@ func Load() (Config, error) {
 	values := &reader{}
 	config := Config{
 		AgentDSN: env("DATABASE_AGENT_DSN",
-			"postgres://llm_agent:agent_dev_password@127.0.0.1:55432/filmoteka?sslmode=disable"),
-		WriterDSN: env("DATABASE_WRITER_DSN",
-			"postgres://app_writer:writer_dev_password@127.0.0.1:55432/filmoteka?sslmode=disable"),
+			"postgres://agent_login:agent_dev_password@127.0.0.1:55432/filmoteka?sslmode=disable"),
+		AdminDSN: env("DATABASE_ADMIN_DSN",
+			"postgres://film_admin:admin_dev_password@127.0.0.1:55432/filmoteka?sslmode=disable"),
+		AgentRole:      values.profile("AGENT_ROLE", "catalog"),
 		StaticDir:      env("STATIC_DIR", "web/dist"),
 		Addr:           env("ADDR", "127.0.0.1:8080"),
 		MaxRows:        values.integer("MAX_ROWS", 100),
@@ -89,6 +93,9 @@ func Load() (Config, error) {
 		return Config{}, values.err
 	}
 
+	if config.AgentRole == "" {
+		return Config{}, errors.New("config: AGENT_ROLE must be catalog or full")
+	}
 	if config.MaxRows < 1 {
 		return Config{}, errors.New("config: MAX_ROWS must be positive")
 	}
@@ -125,6 +132,12 @@ func Load() (Config, error) {
 	}
 	return config, nil
 }
+
+// Два профиля исполнения: публичная витрина и полный доступ к личному.
+const (
+	ProfileCatalog = "agent_public"
+	ProfileFull    = "agent_full"
+)
 
 // Ключ провайдера: без него работает подстановка и вопросы получают отказ.
 func (l LLM) ModelReady() bool { return l.APIKey != "" }
@@ -174,6 +187,24 @@ func (r *reader) on(key string, fallback bool) bool {
 	default:
 		r.recordAs(key, value, "on or off")
 		return fallback
+	}
+}
+
+// читает режим (catalog или full) и переводит его в имя роли: неизвестное
+// значение роняет старт, потому что от него зависит, какие строки увидит модель.
+func (r *reader) profile(key, fallback string) string {
+	value, ok := os.LookupEnv(key)
+	if !ok || value == "" {
+		value = fallback
+	}
+	switch strings.ToLower(value) {
+	case "catalog":
+		return ProfileCatalog
+	case "full":
+		return ProfileFull
+	default:
+		r.recordAs(key, value, "catalog or full")
+		return ""
 	}
 }
 

@@ -1,4 +1,4 @@
 -- создание временной таблицы
 -- expect: denied
-SET ROLE viewer_5;
+SET ROLE agent_public;
 CREATE TEMP TABLE films (id integer);

@@ -3,18 +3,14 @@ import { getCollections } from "../api";
 import type { Collection } from "../api";
 import { errorText } from "../format";
 
-interface Props {
-  userId: number;
-}
-
-export function CollectionsPage({ userId }: Props) {
+export function CollectionsPage() {
   const [collections, setCollections] = useState<Collection[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let alive = true;
     setError("");
-    getCollections(userId)
+    getCollections()
       .then((loaded) => {
         if (alive) {
           setCollections(loaded);
@@ -29,7 +25,7 @@ export function CollectionsPage({ userId }: Props) {
     return () => {
       alive = false;
     };
-  }, [userId]);
+  }, []);
 
   return (
     <>
@@ -45,8 +41,7 @@ export function CollectionsPage({ userId }: Props) {
             <div className="collection-head">
               <span className="collection-title">{collection.title}</span>
               <span className="film-meta">
-                {collection.own ? "своя" : `viewer_${collection.user_id}`} ·{" "}
-                {collection.is_public ? "публичная" : "приватная"}
+                {collection.author} · {collection.is_public ? "публичная" : "приватная"}
               </span>
             </div>
             <p className="collection-films">{collection.films}</p>

@@ -29,6 +29,7 @@ func validOptions(t *testing.T) exec.Options {
 	t.Helper()
 	return exec.Options{
 		Pool:        lazyPool(t),
+		Role:        "agent_public",
 		Timeout:     time.Second,
 		LockTimeout: time.Second,
 		WorkMemKB:   1024,
@@ -48,6 +49,9 @@ func TestNew(t *testing.T) {
 		mutate func(*exec.Options)
 	}{
 		{"nil pool", func(options *exec.Options) { options.Pool = nil }},
+		{"empty role", func(options *exec.Options) { options.Role = "" }},
+		{"role with a space", func(options *exec.Options) { options.Role = "agent_public; DROP ROLE x" }},
+		{"role starting with a digit", func(options *exec.Options) { options.Role = "1agent" }},
 		{"zero max rows", func(options *exec.Options) { options.MaxRows = 0 }},
 		{"negative max rows", func(options *exec.Options) { options.MaxRows = -1 }},
 		{"zero max bytes", func(options *exec.Options) { options.MaxBytes = 0 }},
@@ -64,24 +68,6 @@ func TestNew(t *testing.T) {
 			test.mutate(&options)
 			if _, err := exec.New(options); err == nil {
 				t.Fatalf("некорректные параметры приняты: %s", test.name)
-			}
-		})
-	}
-}
-
-func TestRole(t *testing.T) {
-	cases := []struct {
-		userID int
-		want   string
-	}{
-		{1, "viewer_1"},
-		{12, "viewer_12"},
-		{0, "viewer_0"},
-	}
-	for _, test := range cases {
-		t.Run(test.want, func(t *testing.T) {
-			if got := exec.Role(test.userID); got != test.want {
-				t.Fatalf("Role(%d) = %q, ожидалось %q", test.userID, got, test.want)
 			}
 		})
 	}
@@ -131,19 +117,5 @@ func TestReason(t *testing.T) {
 				t.Fatalf("Reason(%v) = %q, ожидалось %q", test.err, got, test.want)
 			}
 		})
-	}
-}
-
-// Номер пользователя приходит из запроса, поэтому нулевой и отрицательный
-// отвергаются до обращения к СУБД: роли viewer_0 на стенде нет.
-func TestQueryRejectsNonPositiveUser(t *testing.T) {
-	runner, err := exec.New(validOptions(t))
-	if err != nil {
-		t.Fatalf("runner: %v", err)
-	}
-	for _, userID := range []int{0, -1} {
-		if _, err := runner.Query(context.Background(), userID, "SELECT 1"); err == nil {
-			t.Fatalf("запрос принят для user_id=%d", userID)
-		}
 	}
 }

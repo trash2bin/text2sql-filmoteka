@@ -43,7 +43,7 @@ WHERE d.datname = current_database();
 
 CREATE TEMP VIEW watched_role AS
 SELECT rolname FROM pg_roles
-WHERE rolname ~ '^viewer_[0-9]+$' OR rolname IN ('llm_agent', 'app_writer');
+WHERE rolname IN ('agent_login', 'agent_public', 'agent_full', 'film_admin');
 
 -- Лишнее право.
 INSERT INTO report
@@ -101,8 +101,12 @@ INSERT INTO report
 SELECT 'warning', 'колонки', v.object_name || '.' || v.column_name,
        format('%s: ожидалось колоночное право SELECT', w.rolname)
 FROM view_column v
-CROSS JOIN (SELECT rolname FROM pg_roles WHERE rolname ~ '^viewer_[0-9]+$') w
-WHERE NOT EXISTS (
+CROSS JOIN (
+    SELECT rolname FROM pg_roles
+    WHERE rolname IN ('agent_public', 'agent_full', 'film_admin')
+) w
+WHERE NOT (w.rolname = 'agent_public' AND v.object_name = 'filmoteka.watch_list')
+  AND NOT EXISTS (
     SELECT 1 FROM actual_column_priv a
     WHERE a.role_name = w.rolname AND a.object_name = v.object_name
       AND a.column_name = v.column_name AND a.privilege = 'SELECT'
@@ -112,24 +116,24 @@ WHERE NOT EXISTS (
 INSERT INTO report
 SELECT 'error', 'атрибуты ролей', r.rolname, 'ожидается NOLOGIN NOINHERIT'
 FROM pg_roles r
-WHERE r.rolname ~ '^viewer_[0-9]+$' AND (r.rolcanlogin OR r.rolinherit);
+WHERE r.rolname IN ('agent_public', 'agent_full') AND (r.rolcanlogin OR r.rolinherit);
 
 INSERT INTO report
 SELECT 'error', 'атрибуты ролей', r.rolname,
        'ожидается NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
 FROM pg_roles r
-WHERE (r.rolname ~ '^viewer_[0-9]+$' OR r.rolname IN ('llm_agent', 'app_writer'))
+WHERE r.rolname IN ('agent_login', 'agent_public', 'agent_full', 'film_admin')
   AND (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls);
 
 INSERT INTO report
 SELECT 'error', 'атрибуты ролей', r.rolname, 'ожидается LOGIN'
 FROM pg_roles r
-WHERE r.rolname IN ('llm_agent', 'app_writer') AND NOT r.rolcanlogin;
+WHERE r.rolname IN ('agent_login', 'film_admin') AND NOT r.rolcanlogin;
 
 INSERT INTO report
-SELECT 'error', 'атрибуты ролей', 'llm_agent',
+SELECT 'error', 'атрибуты ролей', 'agent_login',
        format('CONNECTION LIMIT = %s, ожидается 5', rolconnlimit)
-FROM pg_roles WHERE rolname = 'llm_agent' AND rolconnlimit <> 5;
+FROM pg_roles WHERE rolname = 'agent_login' AND rolconnlimit <> 5;
 
 INSERT INTO report
 SELECT 'error', 'атрибуты ролей', 'film_owner', 'ожидается NOLOGIN'
@@ -138,36 +142,39 @@ FROM pg_roles WHERE rolname = 'film_owner' AND rolcanlogin;
 -- Членства: переключение разрешено, наследование нет.
 INSERT INTO report
 SELECT 'error', 'членства', v.rolname,
-       'ожидается pg_has_role(llm_agent, ..., SET) = true и USAGE = false'
+       'ожидается pg_has_role(agent_login, ..., SET) = true и USAGE = false'
 FROM pg_roles v
-WHERE v.rolname ~ '^viewer_[0-9]+$'
-  AND NOT (pg_has_role('llm_agent', v.rolname, 'SET') AND NOT pg_has_role('llm_agent', v.rolname, 'USAGE'));
+WHERE v.rolname IN ('agent_public', 'agent_full')
+  AND NOT (pg_has_role('agent_login', v.rolname, 'SET') AND NOT pg_has_role('agent_login', v.rolname, 'USAGE'));
 
 INSERT INTO report
 SELECT 'error', 'членства', member.rolname || ' -> ' || granted.rolname, 'лишнее членство'
 FROM pg_auth_members am
 JOIN pg_roles granted ON granted.oid = am.roleid
 JOIN pg_roles member ON member.oid = am.member
-WHERE granted.rolname ~ '^viewer_[0-9]+$' AND member.rolname <> 'llm_agent';
+WHERE granted.rolname IN ('agent_public', 'agent_full') AND member.rolname <> 'agent_login';
 
--- Имя роли кодирует user_id, по нему работает api.current_user_id(): расхождение с
--- таблицей означает, что роль ссылается на несуществующего пользователя.
+-- Первая стена: личный список не выдан публичному профилю ни представлением,
+-- ни колонками базовой таблицы.
 INSERT INTO report
-SELECT 'error', 'роли и пользователи', r.rolname,
-       format('нет filmoteka.users с user_id = %s', substring(r.rolname from 8))
-FROM pg_roles r
-WHERE r.rolname ~ '^viewer_[0-9]+$'
-  AND NOT EXISTS (
-      SELECT 1 FROM filmoteka.users u WHERE u.user_id = substring(r.rolname from 8)::integer
-  );
+SELECT 'error', 'личное', 'api.watch_list',
+       format('%s: право %s у публичного профиля', 'agent_public', a.privilege_type)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+JOIN pg_roles r ON r.oid = a.grantee
+WHERE n.nspname = 'api' AND c.relname = 'watch_list' AND r.rolname = 'agent_public';
 
 INSERT INTO report
-SELECT 'warning', 'роли и пользователи', 'user_id = ' || u.user_id,
-       format('нет роли viewer_%s', u.user_id)
-FROM filmoteka.users u
-WHERE NOT EXISTS (
-    SELECT 1 FROM pg_roles r WHERE r.rolname = 'viewer_' || u.user_id
-);
+SELECT 'error', 'личное', 'filmoteka.watch_list',
+       format('%s: колоночное право %s у публичного профиля', 'agent_public', a.privilege_type)
+FROM pg_attribute att
+JOIN pg_class c ON c.oid = att.attrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+CROSS JOIN LATERAL aclexplode(att.attacl) a
+JOIN pg_roles r ON r.oid = a.grantee
+WHERE n.nspname = 'filmoteka' AND c.relname = 'watch_list' AND att.attnum > 0
+  AND r.rolname = 'agent_public';
 
 -- Представления.
 INSERT INTO report
@@ -247,9 +254,9 @@ FROM (
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'api' AND c.relkind = 'v'
     UNION ALL
-    SELECT 'api.current_user_id()', pg_get_userbyid(p.proowner)
+    SELECT 'api.full_access()', pg_get_userbyid(p.proowner)
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'api' AND p.proname = 'current_user_id'
+    WHERE n.nspname = 'api' AND p.proname = 'full_access'
     UNION ALL
     SELECT 'audit', pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'audit'
     UNION ALL

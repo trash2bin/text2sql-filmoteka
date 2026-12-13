@@ -141,3 +141,38 @@ func TestBaseURLIsNotGuessed(t *testing.T) {
 		}
 	}
 }
+
+// Профиль исполнения задаётся режимом, а не именем роли: значение вне списка
+// роняет старт, потому что от него зависит, какие строки увидит модель.
+func TestAgentRole(t *testing.T) {
+	cases := []struct {
+		value string
+		want  string
+	}{
+		{"", config.ProfileCatalog},
+		{"catalog", config.ProfileCatalog},
+		{"full", config.ProfileFull},
+		{"FULL", config.ProfileFull},
+	}
+	for _, test := range cases {
+		t.Run(test.value, func(t *testing.T) {
+			t.Setenv("AGENT_ROLE", test.value)
+			settings, err := config.Load()
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if settings.AgentRole != test.want {
+				t.Fatalf("AgentRole = %q, ожидалось %q", settings.AgentRole, test.want)
+			}
+		})
+	}
+
+	t.Run("agent_public", func(t *testing.T) {
+		t.Setenv("AGENT_ROLE", "agent_public")
+		if _, err := config.Load(); err == nil {
+			t.Fatal("имя роли принято вместо режима")
+		} else if !strings.Contains(err.Error(), "AGENT_ROLE") {
+			t.Fatalf("ошибка не называет настройку: %v", err)
+		}
+	})
+}

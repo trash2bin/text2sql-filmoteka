@@ -8,36 +8,16 @@ DROP SCHEMA IF EXISTS access CASCADE;
 
 DO $$
 DECLARE
-    viewer text;
+    role_name text;
 BEGIN
-    FOR viewer IN
-        SELECT rolname FROM pg_roles WHERE rolname ~ '^viewer_[0-9]+$' ORDER BY rolname
-    LOOP
-        EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA filmoteka FROM %I', viewer);
-        EXECUTE format('REVOKE ALL ON SCHEMA filmoteka FROM %I', viewer);
-        EXECUTE format('REVOKE ALL ON DATABASE filmoteka FROM %I', viewer);
-        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'llm_agent') THEN
-            EXECUTE format('REVOKE %I FROM llm_agent', viewer);
-        END IF;
-        EXECUTE format('DROP ROLE %I', viewer);
-    END LOOP;
-END
-$$;
-
-DO $$
-DECLARE
-    service text;
-BEGIN
-    FOR service IN
+    FOR role_name IN
         SELECT rolname FROM pg_roles
-        WHERE rolname IN ('app_writer', 'llm_agent', 'film_owner')
+        WHERE rolname IN ('agent_public', 'agent_full', 'agent_login', 'film_admin', 'film_owner')
         ORDER BY rolname
     LOOP
-        EXECUTE format('REVOKE ALL ON DATABASE filmoteka FROM %I', service);
-        EXECUTE format('REVOKE ALL ON SCHEMA public FROM %I', service);
-        EXECUTE format('REVOKE ALL ON SCHEMA filmoteka FROM %I', service);
-        EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA filmoteka FROM %I', service);
-        EXECUTE format('DROP ROLE %I', service);
+        EXECUTE format('DROP OWNED BY %I', role_name);
+        EXECUTE format('REVOKE ALL ON DATABASE filmoteka FROM %I', role_name);
+        EXECUTE format('DROP ROLE %I', role_name);
     END LOOP;
 END
 $$;

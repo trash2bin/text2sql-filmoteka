@@ -31,7 +31,7 @@
 |---|---|---|
 | `SUPERUSER` | обход всех проверок прав, RLS, чтение файлов | только владелец объектов и миграции |
 | `CREATEDB`/`CREATEROLE` | создание БД/ролей; `CREATEROLE` не даёт `BYPASSRLS` и не даёт прав созданной роли (`role-attributes.txt:90`) | только bootstrap |
-| `LOGIN` | подключение | у прикладной роли да, у `viewer_N` нет |
+| `LOGIN` | подключение | у входной роли да, у профилей нет |
 | `NOINHERIT` | права членства не применяются автоматически | кандидат для gateway |
 | `BYPASSRLS` | всегда обходит RLS (`ddl-rowsecurity.txt:38`) | не даём никому в рантайме |
 | `CONNECTION LIMIT` | лимит одновременных соединений роли (`role-attributes.txt:73`) | защита от спама соединениями |
@@ -47,7 +47,7 @@
 - `ADMIN` — можно выдавать эту роль дальше.
 
 Это готовый механизм для «gateway умеет стать только тем пользователем, которого
-ему явно выдали, и по умолчанию его прав не имеет»: `GRANT viewer_5 TO app_gateway
+ему явно выдали, и по умолчанию его прав не имеет»: `GRANT agent_full TO agent_login
 WITH INHERIT FALSE, SET TRUE`.
 
 Проверять это в каталогах можно одной функцией: `pg_has_role(user, role, 'SET')`
@@ -206,7 +206,7 @@ WITH INHERIT FALSE, SET TRUE`.
 
 `pg_hba.conf` решает, кто и откуда подключается и каким методом аутентификации;
 `CONNECT` на БД — отдельная проверка при подключении (`ddl-priv.txt`, привилегия
-`CONNECT`). Для нас это способ физически запретить подключение под `viewer_N`
+`CONNECT`). Для нас это способ физически запретить подключение под профилем
 (нет `LOGIN`) и оставить ровно одну входную роль.
 
 ### 1.12 Интроспекция прав
@@ -254,15 +254,15 @@ WITH INHERIT FALSE, SET TRUE`.
 |---|---|---|
 | Роль-владелец объектов | миграции под отдельной ролью, не суперюзер | `pg_class.relowner` |
 | Входная роль приложения | `LOGIN`, без `SUPERUSER`/`CREATEDB`/`CREATEROLE`/`BYPASSRLS`, `CONNECTION LIMIT` | `pg_roles` |
-| `viewer_N` | `NOLOGIN`, `NOINHERIT`, `SELECT` только на `api.*` | `has_table_privilege` от имени роли |
-| Членство | `GRANT viewer_N TO app WITH INHERIT FALSE, SET TRUE` | `pg_auth_members`, `pg_has_role(...,'SET')` |
+| Профиль исполнения | `NOLOGIN`, `NOINHERIT`, `SELECT` только на `api.*` | `has_table_privilege` от имени роли |
+| Членство | `GRANT agent_public, agent_full TO agent_login WITH INHERIT FALSE, SET TRUE` | `pg_auth_members`, `pg_has_role(...,'SET')` |
 | `api.*` views | `security_invoker = true` | `pg_class.reloptions` |
 | RLS на базовых таблицах | `ENABLE` + `FORCE` + политики | `relrowsecurity`, `relforcerowsecurity`, `pg_policies` |
 | Схемы | `REVOKE` на `public`/`filmoteka`, `GRANT USAGE` только на `api` | `has_schema_privilege` |
 | Функции | `REVOKE EXECUTE ... FROM PUBLIC` при создании | `pg_proc.proacl` |
 | `search_path` | `ALTER ROLE app SET search_path TO api, pg_catalog` | `pg_roles.rolconfig` |
 | Лимиты и read-only | `ALTER ROLE app SET` + `SET LOCAL` в каждой транзакции | `SHOW` внутри транзакции |
-| Мост `viewer_N → user_id` | единственная `SECURITY DEFINER` функция с `SET search_path` | `pg_proc.proconfig` |
+| Предикат профиля | `SECURITY INVOKER` функция `pg_has_role` без прав на таблицы | `pg_proc.prosecdef`, `proacl` |
 
 ## 3. Чего в PG нет и что из этого следует
 
@@ -285,19 +285,19 @@ WITH INHERIT FALSE, SET TRUE`.
    `rolbypassrls = false`, `rolreplication = false`;
 2. у входной роли нет прямых прав на `filmoteka.*` и `public.*`;
 3. у входной роли нет `CREATE` ни на одной схеме;
-4. у `viewer_N` нет прав, кроме `SELECT` на разрешённые view, и нет `USAGE` на
-   `filmoteka`;
+4. у профиля нет прав, кроме `SELECT` на разрешённые view и колонки, перечисленные в
+   них; личная таблица не выдана публичному профилю ни представлением, ни колонками;
 5. все view в `api` имеют `security_invoker=true`;
 6. на всех базовых таблицах `relrowsecurity` и `relforcerowsecurity` = true, и есть
    хотя бы одна политика на каждую;
 7. ни у кого, кроме владельца, нет `EXECUTE` на функциях в `filmoteka`/`public`;
-8. `search_path` входной роли не содержит `public` и `filmoteka`, а `viewer_N` не имеет
+8. `search_path` входной роли не содержит `public` и `filmoteka`, а у профиля нет
    `rolconfig` вообще (настройки impersonated-роли не применяются — проверять нечего);
 9. `default_transaction_read_only`, `row_security`, `statement_timeout` выставлены в
    транзакции явно — проверять на живой транзакции (`SHOW`), а не по каталогу;
-10. у входной роли `pg_has_role(app, 'viewer_N', 'SET')` = true и
-    `pg_has_role(app, 'viewer_N', 'USAGE')` = false — то есть стать можно, унаследовать
-    нельзя.
+10. у входной роли `pg_has_role(agent_login, 'agent_full', 'SET')` = true и
+    `pg_has_role(agent_login, 'agent_full', 'USAGE')` = false — то есть стать можно,
+    унаследовать нельзя.
 
 ## 5. Что PG не даёт
 

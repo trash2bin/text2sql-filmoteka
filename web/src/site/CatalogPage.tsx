@@ -13,11 +13,7 @@ function readLayout(): Layout {
   return stored === "list" ? "list" : "grid";
 }
 
-interface Props {
-  userId: number;
-}
-
-export function CatalogPage({ userId }: Props) {
+export function CatalogPage() {
   const [filters, setFilters] = useState<CatalogFilters>({});
   const [page, setPage] = useState<CatalogPage | null>(null);
   const [error, setError] = useState("");
@@ -26,7 +22,7 @@ export function CatalogPage({ userId }: Props) {
   useEffect(() => {
     let alive = true;
     setError("");
-    getCatalog(userId, filters)
+    getCatalog(filters)
       .then((loaded) => {
         if (alive) {
           setPage(loaded);
@@ -41,7 +37,7 @@ export function CatalogPage({ userId }: Props) {
     return () => {
       alive = false;
     };
-  }, [userId, filters]);
+  }, [filters]);
 
   const changeLayout = useCallback((next: Layout) => {
     setLayout(next);

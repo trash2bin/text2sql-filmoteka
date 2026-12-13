@@ -77,35 +77,46 @@ BEGIN
 END
 $$;
 
--- Роли пользователей берутся из каталога: их число задаётся данными, а не константой.
+-- Профили исполнения и администратор читают одно и то же; различаются двумя
+-- стенами: представление api.watch_list отзывается у публичного профиля, а колонки
+-- базовой таблицы ему не выдаются вовсе.
 DO $$
 DECLARE
-    viewer text;
+    reader   text;
+    grant_on text;
 BEGIN
-    FOR viewer IN
-        SELECT rolname FROM pg_roles WHERE rolname ~ '^viewer_[0-9]+$' ORDER BY rolname
+    FOR reader IN SELECT unnest(ARRAY['agent_public', 'agent_full', 'film_admin'])
     LOOP
-        EXECUTE format('GRANT USAGE ON SCHEMA api TO %I', viewer);
-        EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA api TO %I', viewer);
-        EXECUTE format('GRANT USAGE ON SCHEMA filmoteka TO %I', viewer);
+        EXECUTE format('GRANT USAGE ON SCHEMA api TO %I', reader);
+        EXECUTE format('GRANT USAGE ON SCHEMA filmoteka TO %I', reader);
+        EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA api TO %I', reader);
 
         -- Колоночные права ровно на то, что перечислено в представлениях.
-        EXECUTE format('GRANT SELECT (film_id, title, release_year, duration_min, duration_hours, age_rating, description) ON filmoteka.films TO %I', viewer);
-        EXECUTE format('GRANT SELECT (country_id, name, iso_code) ON filmoteka.countries TO %I', viewer);
-        EXECUTE format('GRANT SELECT (genre_id, name, description) ON filmoteka.genres TO %I', viewer);
-        EXECUTE format('GRANT SELECT (person_id, first_name, last_name, surname, birth_year, country_id) ON filmoteka.people TO %I', viewer);
-        EXECUTE format('GRANT SELECT (film_id, genre_id) ON filmoteka.film_genre TO %I', viewer);
-        EXECUTE format('GRANT SELECT (film_id, country_id) ON filmoteka.film_country TO %I', viewer);
-        EXECUTE format('GRANT SELECT (film_id, person_id) ON filmoteka.film_director TO %I', viewer);
-        EXECUTE format('GRANT SELECT (cast_id, film_id, person_id, role_name) ON filmoteka.film_cast TO %I', viewer);
-        EXECUTE format('GRANT SELECT (user_id, nickname, registered_at) ON filmoteka.users TO %I', viewer);
-        EXECUTE format('GRANT SELECT (review_id, film_id, user_id, score, body, created_at) ON filmoteka.reviews TO %I', viewer);
-        EXECUTE format('GRANT SELECT (user_id, film_id, status, added_at) ON filmoteka.watch_list TO %I', viewer);
-        EXECUTE format('GRANT SELECT (collection_id, user_id, title, is_public, created_at) ON filmoteka.collections TO %I', viewer);
-        EXECUTE format('GRANT SELECT (film_id, collection_id, position, added_at) ON filmoteka.film_in_collection TO %I', viewer);
+        FOR grant_on IN SELECT unnest(ARRAY[
+            'SELECT (film_id, title, release_year, duration_min, duration_hours, age_rating, description) ON filmoteka.films',
+            'SELECT (country_id, name, iso_code) ON filmoteka.countries',
+            'SELECT (genre_id, name, description) ON filmoteka.genres',
+            'SELECT (person_id, first_name, last_name, surname, birth_year, country_id) ON filmoteka.people',
+            'SELECT (film_id, genre_id) ON filmoteka.film_genre',
+            'SELECT (film_id, country_id) ON filmoteka.film_country',
+            'SELECT (film_id, person_id) ON filmoteka.film_director',
+            'SELECT (cast_id, film_id, person_id, role_name) ON filmoteka.film_cast',
+            'SELECT (user_id, nickname, registered_at) ON filmoteka.users',
+            'SELECT (review_id, film_id, user_id, score, body, created_at) ON filmoteka.reviews',
+            'SELECT (collection_id, user_id, title, is_public, created_at) ON filmoteka.collections',
+            'SELECT (film_id, collection_id, position, added_at) ON filmoteka.film_in_collection'
+        ])
+        LOOP
+            EXECUTE format('GRANT %s TO %I', grant_on, reader);
+        END LOOP;
     END LOOP;
 END
 $$;
+
+-- Первая стена: публичному профилю личный список не выдан ни представлением,
+-- ни колонками базовой таблицы.
+REVOKE SELECT ON api.watch_list FROM agent_public;
+GRANT SELECT (user_id, film_id, status, added_at) ON filmoteka.watch_list TO agent_full, film_admin;
 
 -- Схема public и её объекты недоступны никому, кроме владельцев.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
@@ -115,7 +126,7 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
 
 -- Временные объекты подменяют имена через pg_temp, поэтому право отзывается у всех.
 REVOKE ALL ON DATABASE filmoteka FROM PUBLIC;
-GRANT CONNECT ON DATABASE filmoteka TO llm_agent, app_writer;
+GRANT CONNECT ON DATABASE filmoteka TO agent_login, film_admin;
 
 -- temp_file_limit суперпользовательский: в транзакции его не выставить, поэтому предел
 -- ставится на уровне базы и применяется ко всем соединениям.

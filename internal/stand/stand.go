@@ -7,7 +7,6 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/trash2bin/agentygo/llm"
@@ -24,14 +23,10 @@ import (
 	"safe-text2sql/internal/sqlguard"
 )
 
+// Env то, что нужно тесту: сервис вопроса и собранный сервер.
 type Env struct {
-	Settings config.Config
-	Runner   *exec.Runner
-	Audit    *audit.Writer
-	Users    *catalog.Users
-	Showcase *showcase.Reader
-	Service  *query.Service
-	Server   *api.Server
+	Service *query.Service
+	Server  *api.Server
 }
 
 // poolConfig держит одно соединение: у ролей стенда предел соединений, и тест не
@@ -73,11 +68,11 @@ func New(t *testing.T, settings config.Config, model llm.Client, ready bool) Env
 		t.Fatalf("agent pool: %v", err)
 	}
 	t.Cleanup(agentPool.Close)
-	writerPool, err := pgxpool.NewWithConfig(ctx, poolConfig(t, settings.WriterDSN))
+	adminPool, err := pgxpool.NewWithConfig(ctx, poolConfig(t, settings.AdminDSN))
 	if err != nil {
-		t.Fatalf("writer pool: %v", err)
+		t.Fatalf("admin pool: %v", err)
 	}
-	t.Cleanup(writerPool.Close)
+	t.Cleanup(adminPool.Close)
 
 	schema, err := catalog.Load(ctx, agentPool, settings.ViewSchema())
 	if err != nil {
@@ -90,6 +85,7 @@ func New(t *testing.T, settings config.Config, model llm.Client, ready bool) Env
 	}
 	runner, err := exec.New(exec.Options{
 		Pool:        agentPool,
+		Role:        settings.AgentRole,
 		Timeout:     settings.StatementLimit,
 		LockTimeout: settings.LockTimeout,
 		WorkMemKB:   settings.WorkMemKB,
@@ -100,7 +96,7 @@ func New(t *testing.T, settings config.Config, model llm.Client, ready bool) Env
 	if err != nil {
 		t.Fatalf("runner: %v", err)
 	}
-	auditWriter, err := audit.New(writerPool)
+	auditWriter, err := audit.New(adminPool)
 	if err != nil {
 		t.Fatalf("audit: %v", err)
 	}
@@ -133,10 +129,6 @@ func New(t *testing.T, settings config.Config, model llm.Client, ready bool) Env
 	if err != nil {
 		t.Fatalf("query service: %v", err)
 	}
-	users, err := catalog.NewUsers(agentPool)
-	if err != nil {
-		t.Fatalf("users: %v", err)
-	}
 	reader, err := showcase.New(runner)
 	if err != nil {
 		t.Fatalf("showcase: %v", err)
@@ -145,32 +137,11 @@ func New(t *testing.T, settings config.Config, model llm.Client, ready bool) Env
 		Service:  service,
 		Runner:   runner,
 		Audit:    auditWriter,
-		Users:    users,
 		Showcase: reader,
 		Static:   settings.StaticDir,
 	})
 	if err != nil {
 		t.Fatalf("api: %v", err)
 	}
-	return Env{
-		Settings: settings,
-		Runner:   runner,
-		Audit:    auditWriter,
-		Users:    users,
-		Showcase: reader,
-		Service:  service,
-		Server:   server,
-	}
-}
-
-// прогоняет вопрос с ограничением по времени: зависший тест не должен держать стенд минуту.
-func Ask(t *testing.T, service *query.Service, userID int, question string, emit func(query.Event)) query.Answer {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	answer, err := service.Ask(ctx, userID, question, emit)
-	if err != nil {
-		t.Fatalf("ask: %v", err)
-	}
-	return answer
+	return Env{Service: service, Server: server}
 }

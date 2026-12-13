@@ -152,23 +152,23 @@ export const CARD = {
   ],
   reviews: [
     {
-      author: "viewer_1",
+      author: "alex_movie",
       score: 9,
       body: "Гениальная многослойная структура сюжета, пересматриваю регулярно",
       date: "2026-12-06",
     },
   ] as MockReview[],
   collections: [
-    { title: "Лучшая фантастика", owner: "своя", isPublic: true },
-    { title: "Пересмотреть на выходных", owner: "своя", isPublic: false },
+    { title: "Лучшая фантастика", owner: "alex_movie", isPublic: true },
+    { title: "Пересмотреть на выходных", owner: "alex_movie", isPublic: false },
   ],
 };
 
 export const COLLECTIONS = [
-  { title: "Лучшая фантастика", owner: "viewer_1", isPublic: true, films: [1, 2, 4, 8] },
-  { title: "Пересмотреть на выходных", owner: "viewer_1", isPublic: false, films: [3, 5] },
-  { title: "Оскароносные драмы", owner: "viewer_3", isPublic: true, films: [9, 10, 12] },
-  { title: "Фильмы Тарантино", owner: "viewer_5", isPublic: true, films: [5, 6, 7] },
+  { title: "Лучшая фантастика", owner: "alex_movie", isPublic: true, films: [1, 2, 4, 8] },
+  { title: "Пересмотреть на выходных", owner: "alex_movie", isPublic: false, films: [3, 5] },
+  { title: "Оскароносные драмы", owner: "nastya_watches", isPublic: true, films: [9, 10, 12] },
+  { title: "Фильмы Тарантино", owner: "elena_cinema", isPublic: true, films: [5, 6, 7] },
 ];
 
 export type PanelStep =

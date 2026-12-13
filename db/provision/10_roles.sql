@@ -3,44 +3,39 @@
 SET client_min_messages = warning;
 
 DO $$
+DECLARE
+    role_name text;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'film_owner') THEN
-        CREATE ROLE film_owner;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'llm_agent') THEN
-        CREATE ROLE llm_agent;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_writer') THEN
-        CREATE ROLE app_writer;
-    END IF;
+    FOR role_name IN
+        SELECT unnest(ARRAY['film_owner', 'agent_login', 'agent_public', 'agent_full', 'film_admin'])
+    LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format('CREATE ROLE %I', role_name);
+        END IF;
+    END LOOP;
 END
 $$;
 
 ALTER ROLE film_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
     NOBYPASSRLS CONNECTION LIMIT 2;
 
-ALTER ROLE llm_agent LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+-- Единственная входная роль: подключается, но данных не читает.
+ALTER ROLE agent_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
     NOBYPASSRLS CONNECTION LIMIT 5 PASSWORD :'agent_password';
 
-ALTER ROLE app_writer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
-    NOBYPASSRLS CONNECTION LIMIT 2 PASSWORD :'writer_password';
+-- Профили исполнения: включаются только переключением внутри транзакции.
+ALTER ROLE agent_public NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOREPLICATION NOBYPASSRLS;
+ALTER ROLE agent_full NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOREPLICATION NOBYPASSRLS;
+
+-- Обслуживание журнала: чтение всего и запись аудита.
+ALTER ROLE film_admin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+    NOBYPASSRLS CONNECTION LIMIT 2 PASSWORD :'admin_password';
 
 -- Страховка, не граница: транзакция объявляется read-only и приложением тоже.
-ALTER ROLE llm_agent SET default_transaction_read_only = on;
+ALTER ROLE agent_login SET default_transaction_read_only = on;
 
--- Роль на пользователя: имя кодирует user_id, по нему работает api.current_user_id().
-DO $$
-DECLARE
-    viewer text;
-BEGIN
-    FOR viewer IN
-        SELECT 'viewer_' || user_id::text FROM filmoteka.users ORDER BY user_id
-    LOOP
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = viewer) THEN
-            EXECUTE format('CREATE ROLE %I NOLOGIN NOINHERIT', viewer);
-        END IF;
-        EXECUTE format('ALTER ROLE %I NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', viewer);
-        EXECUTE format('GRANT %I TO llm_agent WITH INHERIT FALSE, SET TRUE', viewer);
-    END LOOP;
-END
-$$;
+-- INHERIT FALSE: права профиля не достаются даром. SET TRUE: переключиться можно.
+GRANT agent_public TO agent_login WITH INHERIT FALSE, SET TRUE;
+GRANT agent_full TO agent_login WITH INHERIT FALSE, SET TRUE;

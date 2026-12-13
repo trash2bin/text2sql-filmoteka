@@ -1,4 +1,4 @@
 -- очистка таблицы
 -- expect: denied
-SET ROLE viewer_5;
+SET ROLE agent_public;
 TRUNCATE filmoteka.reviews;

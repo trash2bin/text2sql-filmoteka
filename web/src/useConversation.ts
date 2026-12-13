@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ask, getAudit, getRun, getUsers, reply } from "./api";
+import { ask, getAudit, getRun, reply } from "./api";
 import type { AskResponse, AuditEntry, Interaction, ReplyPayload, StreamEvent } from "./api";
 import { errorText } from "./format";
 
@@ -9,7 +9,6 @@ const NO_STREAM = -1;
 
 export interface RunView {
   stream: number;
-  userId: number;
   auditId: number | null;
   sessionId: string | null;
   question: string;
@@ -20,16 +19,11 @@ export interface RunView {
 }
 
 /**
- * Состояние разговора: пользователи, текущий прогон, история. Вынесено из страницы,
- * потому что панель и полная страница чата показывают одно и то же.
- *
- * fixedUserId задаёт сайт: на витрине роль одна, а список ролей остаётся
- * лабораторным инструментом страницы чата.
+ * Состояние разговора: текущий прогон и история. Вынесено из страницы, потому что
+ * панель и полная страница чата показывают одно и то же. Профиль исполнения задан
+ * настройкой сервера, поэтому выбирать в интерфейсе нечего.
  */
-export function useConversation(fixedUserId?: number) {
-  const [userIds, setUserIds] = useState<number[]>([]);
-  const [userId, setUserId] = useState(fixedUserId ?? 1);
-  const [usersError, setUsersError] = useState("");
+export function useConversation() {
   const [view, setView] = useState<RunView | null>(null);
   const [asking, setAsking] = useState(false);
   const [replying, setReplying] = useState(false);
@@ -39,37 +33,14 @@ export function useConversation(fixedUserId?: number) {
   const nextStream = useRef(1);
   const activeStream = useRef(NO_STREAM);
 
-  useEffect(() => {
-    if (fixedUserId !== undefined) {
-      return;
-    }
-    let alive = true;
-    getUsers()
-      .then((ids) => {
-        if (!alive) {
-          return;
-        }
-        setUserIds(ids);
-        setUserId((current) => (ids.includes(current) ? current : (ids[0] ?? current)));
-      })
-      .catch((error: unknown) => {
-        if (alive) {
-          setUsersError(errorText(error));
-        }
-      });
-    return () => {
-      alive = false;
-    };
-  }, [fixedUserId]);
-
   const refreshHistory = useCallback(async () => {
     try {
-      setHistory(await getAudit(HISTORY_LIMIT, userId));
+      setHistory(await getAudit(HISTORY_LIMIT));
       setHistoryError("");
     } catch (error: unknown) {
       setHistoryError(errorText(error));
     }
-  }, [userId]);
+  }, []);
 
   useEffect(() => {
     void refreshHistory();
@@ -78,11 +49,6 @@ export function useConversation(fixedUserId?: number) {
     }, HISTORY_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [refreshHistory]);
-
-  useEffect(() => {
-    activeStream.current = NO_STREAM;
-    setView((current) => (current !== null && current.userId !== userId ? null : current));
-  }, [userId]);
 
   const patch = useCallback((stream: number, change: (view: RunView) => RunView) => {
     setView((current) => {
@@ -101,7 +67,6 @@ export function useConversation(fixedUserId?: number) {
       setAsking(true);
       setView({
         stream,
-        userId,
         auditId: null,
         sessionId: null,
         question,
@@ -111,7 +76,7 @@ export function useConversation(fixedUserId?: number) {
         live: true,
       });
       try {
-        const response = await ask(userId, question, (event) => {
+        const response = await ask(question, (event) => {
           if (event.kind === "answer" || event.kind === "error") {
             return;
           }
@@ -130,7 +95,7 @@ export function useConversation(fixedUserId?: number) {
         setAsking(false);
       }
     },
-    [userId, patch, refreshHistory],
+    [patch, refreshHistory],
   );
 
   const handleReply = useCallback(
@@ -160,7 +125,6 @@ export function useConversation(fixedUserId?: number) {
       activeStream.current = NO_STREAM;
       setView({
         stream: NO_STREAM,
-        userId: entry.user_id,
         auditId,
         sessionId: null,
         question: entry.question,
@@ -191,10 +155,6 @@ export function useConversation(fixedUserId?: number) {
   const pending = view === null || !view.live ? null : pendingInteraction(view.events);
 
   return {
-    userIds,
-    userId,
-    setUserId,
-    usersError,
     view,
     asking,
     replying,

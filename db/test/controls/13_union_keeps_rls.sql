@@ -1,8 +1,8 @@
 -- объединение не обходит RLS: обе ветви видят только разрешённые строки
 -- expect: 0
-SET ROLE viewer_6;
+SET ROLE agent_public;
 SELECT count(*) FROM (
-    SELECT collection_id FROM api.collections WHERE NOT is_public AND user_id <> 6
+    SELECT collection_id FROM api.collections WHERE NOT is_public
     UNION
-    SELECT collection_id FROM api.collections WHERE NOT is_public AND user_id <> 6
+    SELECT collection_id FROM api.collections WHERE NOT is_public
 ) merged;

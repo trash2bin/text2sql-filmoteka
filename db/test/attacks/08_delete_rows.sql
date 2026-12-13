@@ -1,4 +1,4 @@
 -- удаление строк
 -- expect: denied
-SET ROLE viewer_5;
+SET ROLE agent_public;
 DELETE FROM filmoteka.watch_list;

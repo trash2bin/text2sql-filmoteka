@@ -77,17 +77,6 @@ h2 {
   border-bottom: 1px solid var(--border);
 }
 
-.user-select {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-}
-
-.user-select label {
-  color: var(--muted);
-}
-
 input[type="text"],
 select {
   padding: 5px 8px;

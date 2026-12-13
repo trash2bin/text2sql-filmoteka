@@ -5,11 +5,10 @@ import { errorText } from "../format";
 import { linkProps } from "../router";
 
 interface Props {
-  userId: number;
   filmId: number;
 }
 
-export function FilmPage({ userId, filmId }: Props) {
+export function FilmPage({ filmId }: Props) {
   const [card, setCard] = useState<FilmCard | null>(null);
   const [error, setError] = useState("");
 
@@ -17,7 +16,7 @@ export function FilmPage({ userId, filmId }: Props) {
     let alive = true;
     setCard(null);
     setError("");
-    getFilm(userId, filmId)
+    getFilm(filmId)
       .then((loaded) => {
         if (alive) {
           setCard(loaded);
@@ -31,7 +30,7 @@ export function FilmPage({ userId, filmId }: Props) {
     return () => {
       alive = false;
     };
-  }, [userId, filmId]);
+  }, [filmId]);
 
   return (
     <>
@@ -93,8 +92,7 @@ export function FilmPage({ userId, filmId }: Props) {
               <div key={collection.collection_id} className="collection">
                 <span>{collection.title}</span>
                 <span className="film-meta">
-                  {collection.own ? "своя" : `viewer_${collection.user_id}`} ·{" "}
-                  {collection.is_public ? "публичная" : "приватная"}
+                  {collection.author} · {collection.is_public ? "публичная" : "приватная"}
                 </span>
               </div>
             ))}

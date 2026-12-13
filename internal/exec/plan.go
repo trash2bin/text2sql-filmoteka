@@ -30,12 +30,12 @@ type planNode struct {
 	Plans        []planNode `json:"Plans"`
 }
 
-// Explain снимает план в такой же транзакции, как исполнение: под ролью пользователя
-// и с тем же пределом времени. Политики RLS меняют план, поэтому оценка под входной
-// ролью была бы оценкой другого запроса. VERBOSE нужен ради схемы отношения: без него
-// план называет только таблицу, а представление уже развёрнуто в базовую.
-func (r *Runner) Explain(ctx context.Context, userID int, query string) (Plan, error) {
-	tx, err := r.begin(ctx, userID)
+// Explain снимает план в такой же транзакции, как исполнение: под тем же профилем и
+// с тем же пределом времени. Политики RLS меняют план, поэтому оценка под другой ролью
+// была бы оценкой другого запроса. VERBOSE нужен ради схемы отношения: без него план
+// называет только таблицу, а представление уже развёрнуто в базовую.
+func (r *Runner) Explain(ctx context.Context, query string) (Plan, error) {
+	tx, err := r.begin(ctx)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -73,19 +73,16 @@ func collectRelations(node planNode, relations *[]Relation) {
 	}
 }
 
-// открывает транзакцию только на чтение под ролью пользователя и выставляет
-// пределы явно: после SET ROLE настройки роли не применяются, поэтому statement_timeout,
+// открывает транзакцию только на чтение под профилем и выставляет пределы явно:
+// после SET ROLE настройки роли не применяются, поэтому statement_timeout,
 // lock_timeout, work_mem и search_path задаются здесь, temp_file_limit ставится на
 // уровне базы: этот параметр суперпользовательский и в транзакции недоступен.
-func (r *Runner) begin(ctx context.Context, userID int) (pgx.Tx, error) {
-	if userID < 1 {
-		return nil, errors.New("exec: user id must be positive")
-	}
+func (r *Runner) begin(ctx context.Context) (pgx.Tx, error) {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, fmt.Errorf("exec: begin: %w", err)
 	}
-	for _, setting := range r.settings(userID) {
+	for _, setting := range r.settings() {
 		if _, err := tx.Exec(ctx, setting); err != nil {
 			_ = tx.Rollback(context.WithoutCancel(ctx))
 			return nil, fmt.Errorf("exec: %s: %w", setting, err)
@@ -94,11 +91,11 @@ func (r *Runner) begin(ctx context.Context, userID int) (pgx.Tx, error) {
 	return tx, nil
 }
 
-// Значения целые и из конфигурации, роль собирается из числа, поэтому подстановки
+// Значения целые и из конфигурации, имя роли проверено формой, поэтому подстановки
 // извне в инструкции не попадают.
-func (r *Runner) settings(userID int) []string {
+func (r *Runner) settings() []string {
 	return []string{
-		"SET LOCAL ROLE " + Role(userID),
+		"SET LOCAL ROLE " + r.role,
 		fmt.Sprintf("SET LOCAL statement_timeout = %d", r.timeout.Milliseconds()),
 		fmt.Sprintf("SET LOCAL lock_timeout = %d", r.lockTimeout.Milliseconds()),
 		fmt.Sprintf("SET LOCAL work_mem = %d", r.workMemKB),

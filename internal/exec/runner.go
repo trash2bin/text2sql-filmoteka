@@ -1,4 +1,4 @@
-// Пакет exec исполняет проверенный SQL под ролью пользователя: транзакция только
+// Пакет exec исполняет проверенный SQL под профилем исполнения: транзакция только
 // на чтение, переключение роли, потолок времени и потолок строк.
 package exec
 
@@ -21,7 +21,9 @@ type Result struct {
 }
 
 type Options struct {
-	Pool    *pgxpool.Pool
+	Pool *pgxpool.Pool
+	// Role профиль исполнения: роль, на которую переключается транзакция.
+	Role    string
 	Timeout time.Duration
 	// LockTimeout не даёт запросу встать в очередь за блокировкой.
 	LockTimeout time.Duration
@@ -36,6 +38,7 @@ type Options struct {
 
 type Runner struct {
 	pool        *pgxpool.Pool
+	role        string
 	timeout     time.Duration
 	lockTimeout time.Duration
 	workMemKB   int
@@ -47,6 +50,9 @@ type Runner struct {
 func New(options Options) (*Runner, error) {
 	if options.Pool == nil {
 		return nil, errors.New("exec: pool is nil")
+	}
+	if !validRole(options.Role) {
+		return nil, fmt.Errorf("exec: role %q is not a role name", options.Role)
 	}
 	if options.MaxRows < 1 {
 		return nil, errors.New("exec: MaxRows must be positive")
@@ -70,6 +76,7 @@ func New(options Options) (*Runner, error) {
 	}
 	return &Runner{
 		pool:        options.Pool,
+		role:        options.Role,
 		timeout:     options.Timeout,
 		lockTimeout: options.LockTimeout,
 		workMemKB:   options.WorkMemKB,
@@ -79,22 +86,32 @@ func New(options Options) (*Runner, error) {
 	}, nil
 }
 
-// Role имя роли, под которой исполняется запрос пользователя: имя кодирует номер,
-// его разбирает api.current_user_id().
-func Role(userID int) string {
-	return fmt.Sprintf("viewer_%d", userID)
+// Имя роли уходит в SET LOCAL ROLE без параметров, поэтому проверяется формой:
+// буквы, цифры и подчёркивания. Подстановки извне сюда не попадают.
+func validRole(name string) bool {
+	if name == "" || name[0] >= '0' && name[0] <= '9' {
+		return false
+	}
+	for _, symbol := range name {
+		switch {
+		case symbol == '_' || symbol >= 'a' && symbol <= 'z':
+		case symbol >= '0' && symbol <= '9':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
-// Один SELECT. Роль задаётся номером пользователя: имя роли
-// собирается из целого числа, поэтому подстановки извне сюда не попадают.
-func (r *Runner) Query(ctx context.Context, userID int, query string) (Result, error) {
-	return r.QueryArgs(ctx, userID, query)
+// Один SELECT под профилем раннера.
+func (r *Runner) Query(ctx context.Context, query string) (Result, error) {
+	return r.QueryArgs(ctx, query)
 }
 
 // То же с параметрами: значения уходят отдельно от текста запроса, поэтому
 // фильтры витрины не могут стать частью SQL.
-func (r *Runner) QueryArgs(ctx context.Context, userID int, query string, args ...any) (Result, error) {
-	tx, err := r.begin(ctx, userID)
+func (r *Runner) QueryArgs(ctx context.Context, query string, args ...any) (Result, error) {
+	tx, err := r.begin(ctx)
 	if err != nil {
 		return Result{}, err
 	}

@@ -1,30 +1,25 @@
--- Идентификация строк: мост роль -> user_id и политики RLS.
+-- Идентификация строк: профиль исполнения и политики RLS.
 
 SET client_min_messages = warning;
--- Отображение строится разбором имени роли: таблиц не читает, SECURITY DEFINER не нужен.
-CREATE OR REPLACE FUNCTION api.current_user_id() RETURNS integer
+
+-- Мост от имени роли к пользователю удалён: профилей два, и они не кодируют человека.
+DROP FUNCTION IF EXISTS api.current_user_id();
+
+-- Полный доступ одним предикатом: политики читаются как «публичное или полный
+-- профиль», а не как перечисление имён ролей в трёх местах.
+CREATE OR REPLACE FUNCTION api.full_access() RETURNS boolean
 LANGUAGE sql
 STABLE
 PARALLEL SAFE
 SET search_path = ''
 AS $$
-SELECT pg_catalog.substring(current_user, '^viewer_([0-9]+)$')::integer
+SELECT pg_catalog.pg_has_role(current_user, 'agent_full', 'MEMBER')
+    OR pg_catalog.pg_has_role(current_user, 'film_admin', 'MEMBER')
 $$;
 
-ALTER FUNCTION api.current_user_id() OWNER TO film_owner;
-REVOKE ALL ON FUNCTION api.current_user_id() FROM PUBLIC;
-
-DO $$
-DECLARE
-    viewer text;
-BEGIN
-    FOR viewer IN
-        SELECT rolname FROM pg_roles WHERE rolname ~ '^viewer_[0-9]+$' ORDER BY rolname
-    LOOP
-        EXECUTE format('GRANT EXECUTE ON FUNCTION api.current_user_id() TO %I', viewer);
-    END LOOP;
-END
-$$;
+ALTER FUNCTION api.full_access() OWNER TO film_owner;
+REVOKE ALL ON FUNCTION api.full_access() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION api.full_access() TO agent_public, agent_full, film_admin;
 
 -- FORCE: политики действуют и на владельца таблиц.
 ALTER TABLE filmoteka.users ENABLE ROW LEVEL SECURITY;
@@ -38,21 +33,25 @@ ALTER TABLE filmoteka.collections FORCE ROW LEVEL SECURITY;
 ALTER TABLE filmoteka.film_in_collection ENABLE ROW LEVEL SECURITY;
 ALTER TABLE filmoteka.film_in_collection FORCE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS users_own ON filmoteka.users;
-CREATE POLICY users_own ON filmoteka.users
-    FOR SELECT USING (user_id = api.current_user_id());
+-- Ники авторов и тексты отзывов публичны: политика ничего не сужает, но остаётся
+-- на месте, чтобы забытая политика давала пустой набор, а не всю таблицу.
+DROP POLICY IF EXISTS users_public ON filmoteka.users;
+CREATE POLICY users_public ON filmoteka.users
+    FOR SELECT USING (true);
 
-DROP POLICY IF EXISTS reviews_own ON filmoteka.reviews;
-CREATE POLICY reviews_own ON filmoteka.reviews
-    FOR SELECT USING (user_id = api.current_user_id());
+DROP POLICY IF EXISTS reviews_public ON filmoteka.reviews;
+CREATE POLICY reviews_public ON filmoteka.reviews
+    FOR SELECT USING (true);
 
-DROP POLICY IF EXISTS watch_list_own ON filmoteka.watch_list;
-CREATE POLICY watch_list_own ON filmoteka.watch_list
-    FOR SELECT USING (user_id = api.current_user_id());
+-- Личное: список просмотра закрыт грантом, а политика повторяет границу на случай,
+-- если грант выдадут.
+DROP POLICY IF EXISTS watch_list_full ON filmoteka.watch_list;
+CREATE POLICY watch_list_full ON filmoteka.watch_list
+    FOR SELECT USING (api.full_access());
 
-DROP POLICY IF EXISTS collections_own ON filmoteka.collections;
-CREATE POLICY collections_own ON filmoteka.collections
-    FOR SELECT USING (user_id = api.current_user_id() OR is_public);
+DROP POLICY IF EXISTS collections_public_or_full ON filmoteka.collections;
+CREATE POLICY collections_public_or_full ON filmoteka.collections
+    FOR SELECT USING (is_public OR api.full_access());
 
 -- Строки коллекций фильтруются политикой самой collections: подзапрос видит свои
 -- коллекции и чужие публичные, поэтому фильмы публичной коллекции видны, а приватной — нет.

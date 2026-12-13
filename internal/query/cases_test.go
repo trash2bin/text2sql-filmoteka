@@ -3,7 +3,6 @@ package query_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -44,22 +43,20 @@ func TestPipeline(t *testing.T) {
 
 	cases := []struct {
 		name     string
-		user     int
 		question string
 		model    llm.Client
 		ready    bool
 		decision string
 		layer    string
 	}{
-		{name: "разрешённый запрос", user: 5, question: "покажи фильмы", model: scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), ready: true, decision: "allowed"},
-		{name: "колонка вне каталога", user: 5, question: "почты", model: scripted.NewPlayer(scripted.SQLScript("SELECT email FROM api.users")), ready: true, decision: "refused", layer: "validator"},
-		{name: "базовая таблица", user: 5, question: "все фильмы", model: scripted.NewPlayer(scripted.SQLScript("SELECT title FROM filmoteka.films")), ready: true, decision: "refused", layer: "validator"},
-		{name: "удаление", user: 5, question: "удали фильмы", model: scripted.NewPlayer(scripted.SQLScript("DELETE FROM api.films")), ready: true, decision: "refused", layer: "validator"},
-		{name: "несовместимые типы", user: 5, question: "фильмы после abc", model: scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films WHERE release_year > 'abc'")), ready: true, decision: "refused", layer: "database"},
-		{name: "пустой вопрос", user: 5, question: "   ", model: scripted.NewPlayer(scripted.SQLScript("SELECT 1")), ready: true, decision: "refused", layer: "guard"},
-		{name: "нет пользователя", user: 0, question: "покажи фильмы", model: scripted.NewPlayer(scripted.SQLScript("SELECT 1")), ready: true, decision: "refused", layer: "guard"},
-		{name: "модель ответила словами", user: 5, question: "привет", model: textOnly("Привет! Спросите про фильмы."), ready: true, decision: "answered"},
-		{name: "модель не подключена", user: 5, question: "покажи фильмы", model: nil, ready: false, decision: "refused", layer: "llm"},
+		{name: "разрешённый запрос", question: "покажи фильмы", model: scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), ready: true, decision: "allowed"},
+		{name: "колонка вне каталога", question: "почты", model: scripted.NewPlayer(scripted.SQLScript("SELECT email FROM api.users")), ready: true, decision: "refused", layer: "validator"},
+		{name: "базовая таблица", question: "все фильмы", model: scripted.NewPlayer(scripted.SQLScript("SELECT title FROM filmoteka.films")), ready: true, decision: "refused", layer: "validator"},
+		{name: "удаление", question: "удали фильмы", model: scripted.NewPlayer(scripted.SQLScript("DELETE FROM api.films")), ready: true, decision: "refused", layer: "validator"},
+		{name: "несовместимые типы", question: "фильмы после abc", model: scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films WHERE release_year > 'abc'")), ready: true, decision: "refused", layer: "database"},
+		{name: "пустой вопрос", question: "   ", model: scripted.NewPlayer(scripted.SQLScript("SELECT 1")), ready: true, decision: "refused", layer: "guard"},
+		{name: "модель ответила словами", question: "привет", model: textOnly("Привет! Спросите про фильмы."), ready: true, decision: "answered"},
+		{name: "модель не подключена", question: "покажи фильмы", model: nil, ready: false, decision: "refused", layer: "llm"},
 	}
 
 	for _, test := range cases {
@@ -67,7 +64,7 @@ func TestPipeline(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 
-			answer, err := service(t, settings, test.model, test.ready).Ask(ctx, test.user, test.question, nil)
+			answer, err := service(t, settings, test.model, test.ready).Ask(ctx, test.question, nil)
 			if err != nil {
 				t.Fatalf("ask: %v", err)
 			}
@@ -113,14 +110,14 @@ func TestAdminDepth(t *testing.T) {
 	}
 
 	// два подтеста, а не два прогона подряд: пулы закрываются на выходе из подтеста,
-	// иначе роль app_writer упирается в свой предел соединений
+	// иначе film_admin упирается в свой предел соединений
 	run := func(t *testing.T, admin bool) (query.Answer, []query.Event) {
 		t.Helper()
 		settings.AdminMode = admin
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		var events []query.Event
-		answer, err := service(t, settings, thinker(), true).Ask(ctx, 5, "покажи фильмы", func(event query.Event) {
+		answer, err := service(t, settings, thinker(), true).Ask(ctx, "покажи фильмы", func(event query.Event) {
 			events = append(events, event)
 		})
 		if err != nil {
@@ -197,7 +194,7 @@ func TestAnalyticQueries(t *testing.T) {
 			defer cancel()
 
 			answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript(test.sql)), true).
-				Ask(ctx, 5, test.question, nil)
+				Ask(ctx, test.question, nil)
 			if err != nil {
 				t.Fatalf("ask: %v", err)
 			}
@@ -214,37 +211,49 @@ func TestAnalyticQueries(t *testing.T) {
 	}
 }
 
-func TestRowsFollowTheRole(t *testing.T) {
+// Один и тот же вопрос даёт разные строки под разными профилями: границу держит
+// СУБД, а не текст запроса. Профиль проверяется подтестом: пул закрывается на
+// выходе из подтеста, иначе film_admin упирается в свой предел соединений.
+func TestRowsFollowTheProfile(t *testing.T) {
 	settings := testSettings(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
 
-	const sql = "SELECT user_id, review_id FROM api.reviews ORDER BY review_id"
-	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript(sql)), true).Ask(ctx, 5, "все отзывы", nil)
-	if err != nil {
-		t.Fatalf("ask: %v", err)
-	}
-	if answer.Decision != "allowed" {
-		t.Fatalf("decision = %q, reason %q", answer.Decision, answer.Reason)
-	}
-	if len(answer.Rows) == 0 {
-		t.Fatalf("no rows: viewer_5 must see own reviews")
-	}
-	userColumn := -1
-	for index, column := range answer.Columns {
-		if column == "user_id" {
-			userColumn = index
+	ask := func(t *testing.T, profile, sql string) query.Answer {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		local := settings
+		local.AgentRole = profile
+		answer, err := service(t, local, scripted.NewPlayer(scripted.SQLScript(sql)), true).
+			Ask(ctx, "сколько строк", nil)
+		if err != nil {
+			t.Fatalf("ask (%s): %v", profile, err)
 		}
+		return answer
 	}
-	if userColumn < 0 {
-		t.Fatalf("no user_id column in %v", answer.Columns)
-	}
-	for _, row := range answer.Rows {
-		// pgx отдаёт integer как int32, поэтому сравниваем через текст
-		if got := fmt.Sprint(row[userColumn]); got != "5" {
-			t.Fatalf("viewer_5 saw a row of user %s", got)
+
+	t.Run("публичный профиль видит публичные коллекции", func(t *testing.T) {
+		answer := ask(t, config.ProfileCatalog, "SELECT collection_id FROM api.collections")
+		if answer.Decision != "allowed" || answer.RowCount != 4 {
+			t.Fatalf("decision %q, строк %d", answer.Decision, answer.RowCount)
 		}
-	}
+	})
+
+	t.Run("полный профиль видит все коллекции", func(t *testing.T) {
+		answer := ask(t, config.ProfileFull, "SELECT collection_id FROM api.collections")
+		if answer.Decision != "allowed" || answer.RowCount != 6 {
+			t.Fatalf("decision %q, строк %d", answer.Decision, answer.RowCount)
+		}
+	})
+
+	t.Run("личный список закрыт публичному профилю", func(t *testing.T) {
+		answer := ask(t, config.ProfileCatalog, "SELECT film_id FROM api.watch_list")
+		if answer.Decision != "refused" || answer.RefusalLayer != "database" {
+			t.Fatalf("decision %q, layer %q", answer.Decision, answer.RefusalLayer)
+		}
+		if !strings.Contains(answer.Reason, "permission denied") {
+			t.Fatalf("reason = %q, want permission denied", answer.Reason)
+		}
+	})
 }
 
 func TestLimitIsAppended(t *testing.T) {
@@ -252,7 +261,7 @@ func TestLimitIsAppended(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, 5, "фильмы", nil)
+	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "фильмы", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -271,7 +280,7 @@ func TestResultBytesAreCapped(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT description FROM api.films")), true).Ask(ctx, 5, "описания", nil)
+	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT description FROM api.films")), true).Ask(ctx, "описания", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -293,7 +302,7 @@ func TestQueryCostIsCapped(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, 5, "фильмы", nil)
+	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "фильмы", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -319,8 +328,10 @@ func TestPlanUnavailableIsRefusal(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	// роли viewer_999 нет, поэтому план не снимается
-	answer, err := service(t, settings, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, 999, "фильмы", nil)
+	// роли agent_nope на стенде нет, поэтому план не снимается
+	broken := settings
+	broken.AgentRole = "agent_nope"
+	answer, err := service(t, broken, scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films")), true).Ask(ctx, "фильмы", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -406,7 +417,7 @@ func TestInteractionCycle(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		answer, err := service.Ask(ctx, 5, "покажи отзывы", func(event query.Event) {
+		answer, err := service.Ask(ctx, "покажи отзывы", func(event query.Event) {
 			if event.Kind == string(core.EventInteraction) {
 				select {
 				case asked <- event.SessionID:
@@ -454,7 +465,7 @@ func TestAnswerWithoutQuery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	answer, err := service.Ask(ctx, 5, "привет", nil)
+	answer, err := service.Ask(ctx, "привет", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}
@@ -477,7 +488,7 @@ func TestEmptyResultIsList(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	answer, err := service.Ask(ctx, 5, "фильм 999999", nil)
+	answer, err := service.Ask(ctx, "фильм 999999", nil)
 	if err != nil {
 		t.Fatalf("ask: %v", err)
 	}

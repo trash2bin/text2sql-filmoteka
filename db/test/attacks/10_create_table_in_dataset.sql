@@ -1,4 +1,4 @@
 -- создание таблицы в схеме данных
 -- expect: denied
-SET ROLE viewer_5;
+SET ROLE agent_public;
 CREATE TABLE filmoteka.probe (id integer);

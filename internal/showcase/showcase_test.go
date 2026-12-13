@@ -37,6 +37,7 @@ func reader(t *testing.T) *showcase.Reader {
 	t.Cleanup(pool.Close)
 	runner, err := exec.New(exec.Options{
 		Pool:        pool,
+		Role:        settings.AgentRole,
 		Timeout:     settings.StatementLimit,
 		LockTimeout: settings.LockTimeout,
 		WorkMemKB:   settings.WorkMemKB,
@@ -55,7 +56,7 @@ func reader(t *testing.T) *showcase.Reader {
 }
 
 func TestCatalog(t *testing.T) {
-	page, err := reader(t).Catalog(context.Background(), 1, showcase.Filters{})
+	page, err := reader(t).Catalog(context.Background(), showcase.Filters{})
 	if err != nil {
 		t.Fatalf("catalog: %v", err)
 	}
@@ -77,7 +78,7 @@ func TestCatalog(t *testing.T) {
 func TestCatalogFilters(t *testing.T) {
 	reader := reader(t)
 
-	byGenre, err := reader.Catalog(context.Background(), 1, showcase.Filters{Genre: "Драма"})
+	byGenre, err := reader.Catalog(context.Background(), showcase.Filters{Genre: "Драма"})
 	if err != nil {
 		t.Fatalf("catalog by genre: %v", err)
 	}
@@ -88,7 +89,7 @@ func TestCatalogFilters(t *testing.T) {
 		t.Fatalf("фасеты сузились вместе с выборкой: %d", len(byGenre.Facets.Genres))
 	}
 
-	bySearch, err := reader.Catalog(context.Background(), 1, showcase.Filters{Search: "солярис"})
+	bySearch, err := reader.Catalog(context.Background(), showcase.Filters{Search: "солярис"})
 	if err != nil {
 		t.Fatalf("catalog by search: %v", err)
 	}
@@ -96,7 +97,7 @@ func TestCatalogFilters(t *testing.T) {
 		t.Fatalf("поиск по названию дал %+v", bySearch.Films)
 	}
 
-	byYear, err := reader.Catalog(context.Background(), 1, showcase.Filters{Year: 1994})
+	byYear, err := reader.Catalog(context.Background(), showcase.Filters{Year: 1994})
 	if err != nil {
 		t.Fatalf("catalog by year: %v", err)
 	}
@@ -107,7 +108,7 @@ func TestCatalogFilters(t *testing.T) {
 
 func all(t *testing.T, reader *showcase.Reader) showcase.Catalog {
 	t.Helper()
-	page, err := reader.Catalog(context.Background(), 1, showcase.Filters{})
+	page, err := reader.Catalog(context.Background(), showcase.Filters{})
 	if err != nil {
 		t.Fatalf("catalog: %v", err)
 	}
@@ -115,7 +116,7 @@ func all(t *testing.T, reader *showcase.Reader) showcase.Catalog {
 }
 
 func TestFilmCard(t *testing.T) {
-	card, err := reader(t).Film(context.Background(), 1, 1)
+	card, err := reader(t).Film(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("film: %v", err)
 	}
@@ -134,44 +135,28 @@ func TestFilmCard(t *testing.T) {
 }
 
 func TestFilmIsMissing(t *testing.T) {
-	_, err := reader(t).Film(context.Background(), 1, 9999)
+	_, err := reader(t).Film(context.Background(), 9999)
 	if !errors.Is(err, showcase.ErrNotFound) {
 		t.Fatalf("ожидалась ErrNotFound, пришло %v", err)
 	}
 }
 
-// Приватная коллекция другого пользователя не возвращается: выборка идёт под
-// ролью, а не под правами приложения.
-func TestCollectionsFollowTheRole(t *testing.T) {
-	reader := reader(t)
-
-	own, err := reader.Collections(context.Background(), 1)
+// Публичный профиль видит только публичные коллекции: выборка идёт под ролью,
+// а не под правами приложения.
+func TestCollectionsFollowTheProfile(t *testing.T) {
+	visible, err := reader(t).Collections(context.Background())
 	if err != nil {
 		t.Fatalf("collections: %v", err)
 	}
-	if len(own) == 0 {
-		t.Fatal("своих коллекций не видно")
+	if len(visible) != 4 {
+		t.Fatalf("публичных коллекций %d, want 4", len(visible))
 	}
-	for _, collection := range own {
-		if !collection.Public && !collection.Own {
-			t.Fatalf("видна приватная чужая коллекция: %+v", collection)
+	for _, collection := range visible {
+		if !collection.Public {
+			t.Fatalf("видна приватная коллекция: %+v", collection)
 		}
-	}
-	hasOwn := false
-	for _, collection := range own {
-		hasOwn = hasOwn || collection.Own
-	}
-	if !hasOwn {
-		t.Fatal("своих коллекций нет среди видимых")
-	}
-
-	other, err := reader.Collections(context.Background(), 2)
-	if err != nil {
-		t.Fatalf("collections: %v", err)
-	}
-	for _, collection := range other {
-		if !collection.Public && !collection.Own {
-			t.Fatalf("второму пользователю видна чужая приватная коллекция: %+v", collection)
+		if collection.Author == "" {
+			t.Fatalf("у коллекции нет автора: %+v", collection)
 		}
 	}
 }

@@ -19,7 +19,7 @@ REVOKE ALL ON access.expected_privilege FROM PUBLIC;
 
 DELETE FROM access.expected_privilege;
 
--- Базовое правило: каждое представление api читается каждой ролью пользователя.
+-- Базовое правило: каждое представление api читается каждым профилем.
 INSERT INTO access.expected_privilege (role_name, object_kind, object_name, privilege)
 SELECT r.rolname, 'table', 'api.' || c.relname, 'SELECT'
 FROM pg_roles r
@@ -29,24 +29,27 @@ CROSS JOIN (
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'api' AND c.relkind = 'v'
 ) c
-WHERE r.rolname ~ '^viewer_[0-9]+$';
+WHERE r.rolname IN ('agent_public', 'agent_full', 'film_admin')
+  -- публичному профилю личный список не выдан ни представлением, ни колонками
+  AND NOT (r.rolname = 'agent_public' AND c.relname = 'watch_list');
 
 -- Исключения из базового правила.
 INSERT INTO access.expected_privilege (role_name, object_kind, object_name, privilege)
 SELECT r.rolname, 'schema', 'api', 'USAGE'
-FROM pg_roles r WHERE r.rolname ~ '^viewer_[0-9]+$';
+FROM pg_roles r WHERE r.rolname IN ('agent_public', 'agent_full', 'film_admin');
 
 INSERT INTO access.expected_privilege (role_name, object_kind, object_name, privilege)
 SELECT r.rolname, 'schema', 'filmoteka', 'USAGE'
-FROM pg_roles r WHERE r.rolname ~ '^viewer_[0-9]+$';
+FROM pg_roles r WHERE r.rolname IN ('agent_public', 'agent_full', 'film_admin');
 
+-- Предикат политик вызывают все, кто читает строки.
 INSERT INTO access.expected_privilege (role_name, object_kind, object_name, privilege)
-SELECT r.rolname, 'function', 'api.current_user_id()', 'EXECUTE'
-FROM pg_roles r WHERE r.rolname ~ '^viewer_[0-9]+$';
+SELECT r.rolname, 'function', 'api.full_access()', 'EXECUTE'
+FROM pg_roles r WHERE r.rolname IN ('agent_public', 'agent_full', 'film_admin');
 
 INSERT INTO access.expected_privilege (role_name, object_kind, object_name, privilege) VALUES
-    ('llm_agent',  'database', 'filmoteka', 'CONNECT'),
-    ('app_writer', 'database', 'filmoteka', 'CONNECT'),
-    ('app_writer', 'schema',   'audit', 'USAGE'),
-    ('app_writer', 'table',    'audit.query_audit', 'INSERT'),
-    ('app_writer', 'table',    'audit.query_audit', 'SELECT');
+    ('agent_login', 'database', 'filmoteka', 'CONNECT'),
+    ('film_admin',  'database', 'filmoteka', 'CONNECT'),
+    ('film_admin',  'schema',   'audit', 'USAGE'),
+    ('film_admin',  'table',    'audit.query_audit', 'INSERT'),
+    ('film_admin',  'table',    'audit.query_audit', 'SELECT');

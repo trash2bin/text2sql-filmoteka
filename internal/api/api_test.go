@@ -31,7 +31,7 @@ func get(t *testing.T, handler http.Handler, path string) *httptest.ResponseReco
 func TestCatalogHandler(t *testing.T) {
 	handler := server(t)
 
-	recorder := get(t, handler, "/api/catalog?user_id=1")
+	recorder := get(t, handler, "/api/catalog")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("код = %d, тело %s", recorder.Code, recorder.Body.String())
 	}
@@ -57,7 +57,7 @@ func TestCatalogHandler(t *testing.T) {
 		t.Fatalf("фасеты пусты: %+v", page.Facets)
 	}
 
-	filtered := get(t, handler, "/api/catalog?user_id=1&genre=%D0%94%D1%80%D0%B0%D0%BC%D0%B0&year=1994")
+	filtered := get(t, handler, "/api/catalog?genre=%D0%94%D1%80%D0%B0%D0%BC%D0%B0&year=1994")
 	if filtered.Code != http.StatusOK {
 		t.Fatalf("код = %d", filtered.Code)
 	}
@@ -76,7 +76,7 @@ func TestCatalogHandler(t *testing.T) {
 func TestFilmHandler(t *testing.T) {
 	handler := server(t)
 
-	recorder := get(t, handler, "/api/films/1?user_id=1")
+	recorder := get(t, handler, "/api/films/1")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("код = %d, тело %s", recorder.Code, recorder.Body.String())
 	}
@@ -99,7 +99,7 @@ func TestFilmHandler(t *testing.T) {
 		t.Fatalf("карточка неполная: %+v", card)
 	}
 
-	missing := get(t, handler, "/api/films/9999?user_id=1")
+	missing := get(t, handler, "/api/films/9999")
 	if missing.Code != http.StatusNotFound {
 		t.Fatalf("код = %d, want 404", missing.Code)
 	}
@@ -108,15 +108,15 @@ func TestFilmHandler(t *testing.T) {
 func TestCollectionsAndReviewsHandlers(t *testing.T) {
 	handler := server(t)
 
-	collections := get(t, handler, "/api/collections?user_id=1")
+	collections := get(t, handler, "/api/collections")
 	if collections.Code != http.StatusOK {
 		t.Fatalf("код = %d, тело %s", collections.Code, collections.Body.String())
 	}
 	var list struct {
 		Collections []struct {
 			Title  string `json:"title"`
+			Author string `json:"author"`
 			Public bool   `json:"is_public"`
-			Own    bool   `json:"own"`
 		} `json:"collections"`
 	}
 	if err := json.Unmarshal(collections.Body.Bytes(), &list); err != nil {
@@ -126,12 +126,15 @@ func TestCollectionsAndReviewsHandlers(t *testing.T) {
 		t.Fatal("коллекции не пришли")
 	}
 	for _, collection := range list.Collections {
-		if !collection.Public && !collection.Own {
-			t.Fatalf("видна чужая приватная коллекция: %+v", collection)
+		if !collection.Public {
+			t.Fatalf("видна приватная коллекция: %+v", collection)
+		}
+		if collection.Author == "" {
+			t.Fatalf("у коллекции нет автора: %+v", collection)
 		}
 	}
 
-	reviews := get(t, handler, "/api/reviews?user_id=1&film_id=1")
+	reviews := get(t, handler, "/api/reviews?film_id=1")
 	if reviews.Code != http.StatusOK {
 		t.Fatalf("код = %d, тело %s", reviews.Code, reviews.Body.String())
 	}
@@ -150,15 +153,21 @@ func TestCollectionsAndReviewsHandlers(t *testing.T) {
 	}
 }
 
-func TestShowcaseNeedsUser(t *testing.T) {
+// Пользователя в запросе больше нет: витрина отвечает без него, а лишний параметр
+// ничего не меняет.
+func TestShowcaseNeedsNoUser(t *testing.T) {
 	handler := server(t)
 
-	for _, path := range []string{"/api/catalog", "/api/catalog?user_id=0", "/api/films/1",
-		"/api/collections", "/api/reviews?film_id=1"} {
+	for _, path := range []string{"/api/catalog", "/api/films/1", "/api/collections", "/api/reviews?film_id=1"} {
 		recorder := get(t, handler, path)
-		if recorder.Code != http.StatusBadRequest {
-			t.Fatalf("%s: код = %d, want 400", path, recorder.Code)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s: код = %d, want 200 (тело %s)", path, recorder.Code, recorder.Body.String())
 		}
+	}
+
+	users := get(t, handler, "/api/users")
+	if users.Code != http.StatusNotFound {
+		t.Fatalf("/api/users: код = %d, want 404", users.Code)
 	}
 }
 
@@ -167,16 +176,15 @@ func TestShowcaseNeedsUser(t *testing.T) {
 func TestFailureTextHidesDatabaseDetails(t *testing.T) {
 	handler := server(t)
 
-	for _, path := range []string{"/api/films?user_id=99", "/api/catalog?user_id=99"} {
-		recorder := get(t, handler, path)
-		if recorder.Code != http.StatusInternalServerError {
-			t.Fatalf("%s: код = %d, want 500 (тело %s)", path, recorder.Code, recorder.Body.String())
-		}
-		body := recorder.Body.String()
-		for _, leak := range []string{"42501", "permission denied", "viewer_99", "pg_", "SQL"} {
-			if strings.Contains(body, leak) {
-				t.Fatalf("%s: тело ошибки выдало %q: %s", path, leak, body)
-			}
+	// год за пределом integer: СУБД отказывает в приведении, обработчик отвечает 500
+	recorder := get(t, handler, "/api/catalog?year=2147483648")
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("код = %d, want 500 (тело %s)", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	for _, leak := range []string{"22003", "out of range", "pg_", "SQL", "catalog.sql"} {
+		if strings.Contains(body, leak) {
+			t.Fatalf("тело ошибки выдало %q: %s", leak, body)
 		}
 	}
 }

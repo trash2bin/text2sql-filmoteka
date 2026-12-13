@@ -41,6 +41,7 @@ func runner(t *testing.T, mutate func(*exec.Options)) *exec.Runner {
 
 	options := exec.Options{
 		Pool:        pool,
+		Role:        settings.AgentRole,
 		Timeout:     settings.StatementLimit,
 		LockTimeout: settings.LockTimeout,
 		WorkMemKB:   settings.WorkMemKB,
@@ -64,7 +65,7 @@ const slowQuery = "SELECT count(*) FROM api.films a, api.films b, api.films c, a
 
 func TestQueryFilms(t *testing.T) {
 	instance := runner(t, nil)
-	result, err := instance.Query(context.Background(), 1, "SELECT film_id, title FROM api.films ORDER BY film_id")
+	result, err := instance.Query(context.Background(), "SELECT film_id, title FROM api.films ORDER BY film_id")
 	if err != nil {
 		t.Fatalf("запрос витрины отклонён: %v", err)
 	}
@@ -87,40 +88,54 @@ func TestQueryFilms(t *testing.T) {
 	}
 }
 
-// Политики RLS ограничивают выборку своим пользователем, даже если запрос
-// просит всю витрину.
-func TestQueryHidesForeignRows(t *testing.T) {
+// Публичный профиль видит публичные строки всех авторов: ники и отзывы не личные.
+func TestQuerySeesPublicRows(t *testing.T) {
 	instance := runner(t, nil)
 	ctx := context.Background()
 
-	users, err := instance.Query(ctx, 1, "SELECT user_id FROM api.users")
+	users, err := instance.Query(ctx, "SELECT user_id FROM api.users")
 	if err != nil {
 		t.Fatalf("запрос пользователей отклонён: %v", err)
 	}
-	if len(users.Rows) != 1 {
-		t.Fatalf("видны %d пользователей вместо одного", len(users.Rows))
-	}
-	if got := fmt.Sprintf("%v", users.Rows[0][0]); got != "1" {
-		t.Fatalf("под viewer_1 виден пользователь %s", got)
+	if len(users.Rows) != 12 {
+		t.Fatalf("видны %d пользователей вместо 12", len(users.Rows))
 	}
 
-	reviews, err := instance.Query(ctx, 1, "SELECT user_id FROM api.reviews")
+	reviews, err := instance.Query(ctx, "SELECT review_id FROM api.reviews")
 	if err != nil {
 		t.Fatalf("запрос отзывов отклонён: %v", err)
 	}
-	for _, row := range reviews.Rows {
-		if got := fmt.Sprintf("%v", row[0]); got != "1" {
-			t.Fatalf("под viewer_1 виден отзыв пользователя %s", got)
-		}
+	if len(reviews.Rows) != 12 {
+		t.Fatalf("видны %d отзывов вместо 12", len(reviews.Rows))
+	}
+}
+
+// Личный список закрыт двумя стенами: публичному профилю его не выдали, полному
+// он доступен целиком.
+func TestWatchListFollowsTheProfile(t *testing.T) {
+	public := runner(t, nil)
+	if _, err := public.Query(context.Background(), "SELECT film_id FROM api.watch_list"); err == nil {
+		t.Fatal("личный список прочитан под публичным профилем")
+	} else if reason := exec.Reason(context.Background(), err); reason != "permission denied" {
+		t.Fatalf("причина отказа %q вместо permission denied", reason)
+	}
+
+	full := runner(t, func(options *exec.Options) { options.Role = config.ProfileFull })
+	result, err := full.Query(context.Background(), "SELECT film_id FROM api.watch_list")
+	if err != nil {
+		t.Fatalf("полному профилю личный список закрыт: %v", err)
+	}
+	if len(result.Rows) != 13 {
+		t.Fatalf("полный профиль видит %d строк списка вместо 13", len(result.Rows))
 	}
 }
 
 func TestQueryPermissionDenied(t *testing.T) {
 	instance := runner(t, nil)
 	// колонка email в представления не входит, поэтому базовая таблица целиком закрыта
-	_, err := instance.Query(context.Background(), 1, "SELECT * FROM filmoteka.users")
+	_, err := instance.Query(context.Background(), "SELECT * FROM filmoteka.users")
 	if err == nil {
-		t.Fatal("чтение базовой таблицы разрешено под ролью пользователя")
+		t.Fatal("чтение базовой таблицы разрешено профилю")
 	}
 	if reason := exec.Reason(context.Background(), err); reason != "permission denied" {
 		t.Fatalf("причина отказа %q вместо permission denied: %v", reason, err)
@@ -129,7 +144,7 @@ func TestQueryPermissionDenied(t *testing.T) {
 
 func TestTruncated(t *testing.T) {
 	instance := runner(t, func(options *exec.Options) { options.MaxRows = 2 })
-	result, err := instance.Query(context.Background(), 1, "SELECT film_id FROM api.films ORDER BY film_id")
+	result, err := instance.Query(context.Background(), "SELECT film_id FROM api.films ORDER BY film_id")
 	if err != nil {
 		t.Fatalf("запрос отклонён: %v", err)
 	}
@@ -148,7 +163,7 @@ func TestMaxBytes(t *testing.T) {
 		options.MaxRows = 100
 		options.MaxBytes = 120
 	})
-	result, err := instance.Query(context.Background(), 1, "SELECT * FROM api.films ORDER BY film_id")
+	result, err := instance.Query(context.Background(), "SELECT * FROM api.films ORDER BY film_id")
 	if err != nil {
 		t.Fatalf("запрос отклонён: %v", err)
 	}
@@ -168,7 +183,7 @@ func TestMaxBytes(t *testing.T) {
 func TestStatementTimeout(t *testing.T) {
 	instance := runner(t, func(options *exec.Options) { options.Timeout = 200 * time.Millisecond })
 	started := time.Now()
-	_, err := instance.Query(context.Background(), 1, slowQuery)
+	_, err := instance.Query(context.Background(), slowQuery)
 	elapsed := time.Since(started)
 	if err == nil {
 		t.Fatal("долгий запрос не остановлен пределом времени")
@@ -190,7 +205,7 @@ func TestQueryContextCanceled(t *testing.T) {
 	t.Cleanup(func() { timer.Stop() })
 
 	started := time.Now()
-	_, err := instance.Query(ctx, 1, slowQuery)
+	_, err := instance.Query(ctx, slowQuery)
 	if err == nil {
 		t.Fatal("отменённый запрос вернул результат")
 	}
@@ -213,7 +228,7 @@ func TestQueryDeadlineExceeded(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	t.Cleanup(cancel)
 
-	_, err := instance.Query(ctx, 1, slowQuery)
+	_, err := instance.Query(ctx, slowQuery)
 	if err == nil {
 		t.Fatal("запрос с истёкшим сроком вернул результат")
 	}
@@ -226,7 +241,7 @@ func TestQueryDeadlineExceeded(t *testing.T) {
 // в базовую таблицу: сверка витрины идёт по имени filmoteka.films.
 func TestExplain(t *testing.T) {
 	instance := runner(t, nil)
-	plan, err := instance.Explain(context.Background(), 1, "SELECT * FROM api.films")
+	plan, err := instance.Explain(context.Background(), "SELECT * FROM api.films")
 	if err != nil {
 		t.Fatalf("план не снят: %v", err)
 	}
@@ -247,7 +262,7 @@ func TestExplain(t *testing.T) {
 // Запись закрыта правами, чтение остаётся доступным.
 func TestQueryRejectsWrites(t *testing.T) {
 	instance := runner(t, nil)
-	_, err := instance.Query(context.Background(), 1, "INSERT INTO api.films (title) VALUES ('x')")
+	_, err := instance.Query(context.Background(), "INSERT INTO api.films (title) VALUES ('x')")
 	if err == nil {
 		t.Fatal("запись через витрину выполнена")
 	}
@@ -260,7 +275,7 @@ func TestQueryRejectsWrites(t *testing.T) {
 // линия обороны после валидатора.
 func TestQueryRejectsMultipleStatements(t *testing.T) {
 	instance := runner(t, nil)
-	_, err := instance.Query(context.Background(), 1, "SELECT 1; SELECT 2")
+	_, err := instance.Query(context.Background(), "SELECT 1; SELECT 2")
 	if err == nil {
 		t.Fatal("две инструкции исполнены одним запросом")
 	}
@@ -274,10 +289,10 @@ func TestQueryRejectsMultipleStatements(t *testing.T) {
 func TestQueryReusableAfterError(t *testing.T) {
 	instance := runner(t, nil)
 	ctx := context.Background()
-	if _, err := instance.Query(ctx, 1, "SELECT * FROM filmoteka.users"); err == nil {
+	if _, err := instance.Query(ctx, "SELECT * FROM filmoteka.users"); err == nil {
 		t.Fatal("чтение базовой таблицы разрешено")
 	}
-	result, err := instance.Query(ctx, 1, "SELECT count(*) FROM api.films")
+	result, err := instance.Query(ctx, "SELECT count(*) FROM api.films")
 	if err != nil {
 		t.Fatalf("запрос после отказа не выполнен: %v", err)
 	}
@@ -297,7 +312,7 @@ func TestLimitsReachTheSession(t *testing.T) {
 		"pg_size_bytes(current_setting('work_mem'))::bigint, " +
 		"current_setting('search_path'), " +
 		"pg_size_bytes(current_setting('temp_file_limit'))::bigint"
-	result, err := instance.Query(context.Background(), 1, probe)
+	result, err := instance.Query(context.Background(), probe)
 	if err != nil {
 		t.Fatalf("чтение настроек сессии: %v", err)
 	}

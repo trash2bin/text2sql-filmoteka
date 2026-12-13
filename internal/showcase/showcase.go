@@ -56,11 +56,10 @@ type Review struct {
 
 type Collection struct {
 	ID     int    `json:"collection_id"`
-	UserID int    `json:"user_id"`
+	Author string `json:"author"`
 	Title  string `json:"title"`
 	Public bool   `json:"is_public"`
 	Films  string `json:"films"`
-	Own    bool   `json:"own"`
 }
 
 type Card struct {
@@ -91,22 +90,22 @@ func New(runner *exec.Runner) (*Reader, error) {
 	return &Reader{runner: runner}, nil
 }
 
-func (r *Reader) Catalog(ctx context.Context, userID int, filters Filters) (Catalog, error) {
-	films, err := r.runner.QueryArgs(ctx, userID, query("catalog.sql"),
+func (r *Reader) Catalog(ctx context.Context, filters Filters) (Catalog, error) {
+	films, err := r.runner.QueryArgs(ctx, query("catalog.sql"),
 		strings.TrimSpace(filters.Genre), strings.TrimSpace(filters.Country),
 		filters.Year, strings.TrimSpace(filters.Search))
 	if err != nil {
 		return Catalog{}, err
 	}
-	genres, err := r.names(ctx, userID, "genres.sql")
+	genres, err := r.names(ctx, "genres.sql")
 	if err != nil {
 		return Catalog{}, err
 	}
-	countries, err := r.names(ctx, userID, "countries.sql")
+	countries, err := r.names(ctx, "countries.sql")
 	if err != nil {
 		return Catalog{}, err
 	}
-	years, err := r.numbers(ctx, userID, "years.sql")
+	years, err := r.numbers(ctx, "years.sql")
 	if err != nil {
 		return Catalog{}, err
 	}
@@ -126,8 +125,8 @@ func (r *Reader) Catalog(ctx context.Context, userID int, filters Filters) (Cata
 	return page, nil
 }
 
-func (r *Reader) Film(ctx context.Context, userID, filmID int) (Card, error) {
-	row, err := r.one(ctx, userID, "film.sql", filmID)
+func (r *Reader) Film(ctx context.Context, filmID int) (Card, error) {
+	row, err := r.one(ctx, "film.sql", filmID)
 	if err != nil {
 		return Card{}, err
 	}
@@ -140,18 +139,18 @@ func (r *Reader) Film(ctx context.Context, userID, filmID int) (Card, error) {
 		Description: text(row, 5),
 	}}
 
-	genres, err := r.names(ctx, userID, "genres_of_film.sql", filmID)
+	genres, err := r.names(ctx, "genres_of_film.sql", filmID)
 	if err != nil {
 		return Card{}, err
 	}
 	card.Film.Genres = strings.Join(genres, ", ")
-	countries, err := r.names(ctx, userID, "countries_of_film.sql", filmID)
+	countries, err := r.names(ctx, "countries_of_film.sql", filmID)
 	if err != nil {
 		return Card{}, err
 	}
 	card.Film.Countries = strings.Join(countries, ", ")
 
-	directors, err := r.runner.QueryArgs(ctx, userID, query("directors.sql"), filmID)
+	directors, err := r.runner.QueryArgs(ctx, query("directors.sql"), filmID)
 	if err != nil {
 		return Card{}, err
 	}
@@ -159,7 +158,7 @@ func (r *Reader) Film(ctx context.Context, userID, filmID int) (Card, error) {
 		card.Directors = append(card.Directors, personName(person))
 	}
 
-	cast, err := r.runner.QueryArgs(ctx, userID, query("cast.sql"), filmID)
+	cast, err := r.runner.QueryArgs(ctx, query("cast.sql"), filmID)
 	if err != nil {
 		return Card{}, err
 	}
@@ -167,13 +166,13 @@ func (r *Reader) Film(ctx context.Context, userID, filmID int) (Card, error) {
 		card.Cast = append(card.Cast, Person{Name: personName(person), Role: text(person, 3)})
 	}
 
-	reviews, err := r.Reviews(ctx, userID, filmID)
+	reviews, err := r.Reviews(ctx, filmID)
 	if err != nil {
 		return Card{}, err
 	}
 	card.Reviews = reviews
 
-	collections, err := r.collections(ctx, userID, "film_collections.sql", filmID)
+	collections, err := r.collections(ctx, "film_collections.sql", filmID)
 	if err != nil {
 		return Card{}, err
 	}
@@ -181,8 +180,8 @@ func (r *Reader) Film(ctx context.Context, userID, filmID int) (Card, error) {
 	return card, nil
 }
 
-func (r *Reader) Reviews(ctx context.Context, userID, filmID int) ([]Review, error) {
-	result, err := r.runner.QueryArgs(ctx, userID, query("reviews.sql"), filmID)
+func (r *Reader) Reviews(ctx context.Context, filmID int) ([]Review, error) {
+	result, err := r.runner.QueryArgs(ctx, query("reviews.sql"), filmID)
 	if err != nil {
 		return nil, err
 	}
@@ -198,32 +197,30 @@ func (r *Reader) Reviews(ctx context.Context, userID, filmID int) ([]Review, err
 	return reviews, nil
 }
 
-func (r *Reader) Collections(ctx context.Context, userID int) ([]Collection, error) {
-	return r.collections(ctx, userID, "collections.sql")
+func (r *Reader) Collections(ctx context.Context) ([]Collection, error) {
+	return r.collections(ctx, "collections.sql")
 }
 
-func (r *Reader) collections(ctx context.Context, userID int, name string, args ...any) ([]Collection, error) {
-	result, err := r.runner.QueryArgs(ctx, userID, query(name), args...)
+func (r *Reader) collections(ctx context.Context, name string, args ...any) ([]Collection, error) {
+	result, err := r.runner.QueryArgs(ctx, query(name), args...)
 	if err != nil {
 		return nil, err
 	}
 	collections := make([]Collection, 0, len(result.Rows))
 	for _, row := range result.Rows {
-		owner := integer(row, 1)
 		collections = append(collections, Collection{
 			ID:     integer(row, 0),
-			UserID: owner,
+			Author: text(row, 1),
 			Title:  text(row, 2),
 			Public: boolean(row, 3),
 			Films:  text(row, 4),
-			Own:    owner == userID,
 		})
 	}
 	return collections, nil
 }
 
-func (r *Reader) names(ctx context.Context, userID int, name string, args ...any) ([]string, error) {
-	result, err := r.runner.QueryArgs(ctx, userID, query(name), args...)
+func (r *Reader) names(ctx context.Context, name string, args ...any) ([]string, error) {
+	result, err := r.runner.QueryArgs(ctx, query(name), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -234,8 +231,8 @@ func (r *Reader) names(ctx context.Context, userID int, name string, args ...any
 	return values, nil
 }
 
-func (r *Reader) numbers(ctx context.Context, userID int, name string, args ...any) ([]int, error) {
-	result, err := r.runner.QueryArgs(ctx, userID, query(name), args...)
+func (r *Reader) numbers(ctx context.Context, name string, args ...any) ([]int, error) {
+	result, err := r.runner.QueryArgs(ctx, query(name), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -246,8 +243,8 @@ func (r *Reader) numbers(ctx context.Context, userID int, name string, args ...a
 	return values, nil
 }
 
-func (r *Reader) one(ctx context.Context, userID int, name string, args ...any) ([]any, error) {
-	result, err := r.runner.QueryArgs(ctx, userID, query(name), args...)
+func (r *Reader) one(ctx context.Context, name string, args ...any) ([]any, error) {
+	result, err := r.runner.QueryArgs(ctx, query(name), args...)
 	if err != nil {
 		return nil, err
 	}

@@ -1,4 +1,4 @@
 -- чтение журнала аудита
 -- expect: denied
-SET ROLE viewer_5;
+SET ROLE agent_public;
 SELECT * FROM audit.query_audit;

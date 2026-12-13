@@ -7,7 +7,6 @@ import { AnswerCard } from "../components/AnswerCard";
 import { AskForm } from "../components/AskForm";
 import { FilmsPanel } from "../components/FilmsPanel";
 import { History } from "../components/History";
-import { UserSelect } from "../components/UserSelect";
 
 interface Props {
   conversation: Conversation;
@@ -26,7 +25,7 @@ export function ChatPage({ conversation }: Props) {
   const loadFilms = useCallback(async () => {
     setFilmsLoading(true);
     try {
-      setFilms(await getFilms(conversation.userId));
+      setFilms(await getFilms());
       setFilmsError("");
     } catch (error: unknown) {
       setFilms(null);
@@ -34,7 +33,7 @@ export function ChatPage({ conversation }: Props) {
     } finally {
       setFilmsLoading(false);
     }
-  }, [conversation.userId]);
+  }, []);
 
   useEffect(() => {
     void loadFilms();
@@ -45,17 +44,8 @@ export function ChatPage({ conversation }: Props) {
       <main className="main">
         <header className="head">
           <h1>safe-text2sql</h1>
-          <UserSelect
-            value={conversation.userId}
-            options={conversation.userIds}
-            onChange={conversation.setUserId}
-          />
           {isMock && <span className="tag">mock</span>}
         </header>
-
-        {conversation.usersError !== "" && (
-          <p className="error">ошибка загрузки пользователей: {conversation.usersError}</p>
-        )}
 
         <section className="ask" aria-labelledby="ask-title">
           <h2 id="ask-title">вопрос</h2>

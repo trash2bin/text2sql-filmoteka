@@ -16,16 +16,14 @@ var DefaultFunctions = []string{
 	"date_trunc", "date_part", "extract", "to_char",
 	// парсер переписывает в эти вызовы AT TIME ZONE, LIKE ... ESCAPE и SIMILAR TO
 	"timezone", "like_escape", "similar_to_escape",
-	"current_user_id",
 	"generate_series",
 	"row_number", "rank", "dense_rank", "percent_rank", "cume_dist", "ntile",
 	"lag", "lead", "first_value", "last_value", "nth_value",
 }
 
-// Схема в имени функции не расширяет список: pg_catalog для встроенных и api
-// только для моста к текущему пользователю.
+// Схема в имени функции не расширяет список: имена разрешены только из pg_catalog.
 func allowedSchema(schema, name string) bool {
-	return schema == "pg_catalog" || (schema == "api" && name == "current_user_id")
+	return schema == "pg_catalog"
 }
 
 // Оконная функция это тот же вызов с OVER: окно проверяется обходом блока, потому

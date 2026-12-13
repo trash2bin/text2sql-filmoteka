@@ -2,10 +2,6 @@ export type Decision = "allowed" | "answered" | "refused";
 
 export type RefusalLayer = "" | "guard" | "llm" | "validator" | "database";
 
-export interface UsersResponse {
-  user_ids: number[];
-}
-
 export interface FilmsResponse {
   columns: string[];
   rows: unknown[][];
@@ -58,11 +54,10 @@ export interface Review {
 
 export interface Collection {
   collection_id: number;
-  user_id: number;
+  author: string;
   title: string;
   is_public: boolean;
   films: string;
-  own: boolean;
 }
 
 export interface FilmCard {
@@ -76,7 +71,8 @@ export interface FilmCard {
 export interface AuditEntry {
   audit_id: number;
   created_at: string;
-  user_id: number;
+  /** профиль исполнения: имя роли, под которой шёл запрос */
+  db_role: string;
   question: string;
   decision: Decision;
   refusal_layer: RefusalLayer;
@@ -227,28 +223,20 @@ function errorMessage(body: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-export async function getUsers(): Promise<number[]> {
+export async function getFilms(): Promise<FilmsResponse> {
   const mock = await mockModule();
   if (mock) {
-    return (await mock.mockUsers()).user_ids;
+    return mock.mockFilms();
   }
-  return (await request<UsersResponse>("/api/users")).user_ids;
+  return request<FilmsResponse>("/api/films");
 }
 
-export async function getFilms(userId: number): Promise<FilmsResponse> {
+export async function getCatalog(filters: CatalogFilters): Promise<CatalogPage> {
   const mock = await mockModule();
   if (mock) {
-    return mock.mockFilms(userId);
+    return mock.mockCatalog(filters);
   }
-  return request<FilmsResponse>(`/api/films?user_id=${encodeURIComponent(userId)}`);
-}
-
-export async function getCatalog(userId: number, filters: CatalogFilters): Promise<CatalogPage> {
-  const mock = await mockModule();
-  if (mock) {
-    return mock.mockCatalog(userId, filters);
-  }
-  const query = new URLSearchParams({ user_id: String(userId) });
+  const query = new URLSearchParams();
   if (filters.genre !== undefined && filters.genre !== "") {
     query.set("genre", filters.genre);
   }
@@ -264,58 +252,55 @@ export async function getCatalog(userId: number, filters: CatalogFilters): Promi
   return request<CatalogPage>(`/api/catalog?${query.toString()}`);
 }
 
-export async function getFilm(userId: number, filmId: number): Promise<FilmCard> {
+export async function getFilm(filmId: number): Promise<FilmCard> {
   const mock = await mockModule();
   if (mock) {
-    return mock.mockFilm(userId, filmId);
+    return mock.mockFilm(filmId);
   }
-  return request<FilmCard>(`/api/films/${encodeURIComponent(filmId)}?user_id=${encodeURIComponent(userId)}`);
+  return request<FilmCard>(`/api/films/${encodeURIComponent(filmId)}`);
 }
 
-export async function getCollections(userId: number): Promise<Collection[]> {
+export async function getCollections(): Promise<Collection[]> {
   const mock = await mockModule();
   if (mock) {
-    return mock.mockCollections(userId);
+    return mock.mockCollections();
   }
-  const body = await request<{ collections: Collection[] }>(
-    `/api/collections?user_id=${encodeURIComponent(userId)}`,
-  );
+  const body = await request<{ collections: Collection[] }>("/api/collections");
   return body.collections;
 }
 
-export async function getReviews(userId: number, filmId: number): Promise<Review[]> {
+export async function getReviews(filmId: number): Promise<Review[]> {
   const mock = await mockModule();
   if (mock) {
-    return mock.mockReviews(userId, filmId);
+    return mock.mockReviews(filmId);
   }
-  const query = `user_id=${encodeURIComponent(userId)}&film_id=${encodeURIComponent(filmId)}`;
-  const body = await request<{ reviews: Review[] }>(`/api/reviews?${query}`);
+  const body = await request<{ reviews: Review[] }>(
+    `/api/reviews?film_id=${encodeURIComponent(filmId)}`,
+  );
   return body.reviews;
 }
 
-export async function getAudit(limit: number, userId: number): Promise<AuditEntry[]> {
+export async function getAudit(limit: number): Promise<AuditEntry[]> {
   const mock = await mockModule();
   if (mock) {
-    return (await mock.mockAudit(limit)).entries.filter((entry) => entry.user_id === userId);
+    return (await mock.mockAudit(limit)).entries;
   }
-  const query = `limit=${encodeURIComponent(limit)}&user_id=${encodeURIComponent(userId)}`;
-  return (await request<AuditResponse>(`/api/audit?${query}`)).entries;
+  return (await request<AuditResponse>(`/api/audit?limit=${encodeURIComponent(limit)}`)).entries;
 }
 
 /** Вопрос открывает поток событий: кадры приходят по ходу прогона, ответ последним. */
 export async function ask(
-  userId: number,
   question: string,
   onEvent: (event: StreamEvent) => void,
 ): Promise<AskResponse> {
   const mock = await mockModule();
   if (mock) {
-    return mock.mockAsk(userId, question, onEvent);
+    return mock.mockAsk(question, onEvent);
   }
   const response = await fetch("/api/ask", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ user_id: userId, question }),
+    body: JSON.stringify({ question }),
   });
   if (!response.ok || response.body === null) {
     const body: unknown = await response.json().catch(() => null);

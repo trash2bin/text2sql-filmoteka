@@ -71,12 +71,12 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	writerPool, err := pgxpool.New(ctx, settings.WriterDSN)
+	adminPool, err := pgxpool.New(ctx, settings.AdminDSN)
 	if err != nil {
 		return err
 	}
-	defer writerPool.Close()
-	if err := writerPool.Ping(ctx); err != nil {
+	defer adminPool.Close()
+	if err := adminPool.Ping(ctx); err != nil {
 		return err
 	}
 
@@ -92,6 +92,7 @@ func run(logger *slog.Logger) error {
 	}
 	runner, err := exec.New(exec.Options{
 		Pool:        agentPool,
+		Role:        settings.AgentRole,
 		Timeout:     settings.StatementLimit,
 		LockTimeout: settings.LockTimeout,
 		WorkMemKB:   settings.WorkMemKB,
@@ -102,7 +103,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	auditWriter, err := audit.New(writerPool)
+	auditWriter, err := audit.New(adminPool)
 	if err != nil {
 		return err
 	}
@@ -140,11 +141,6 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	users, err := catalog.NewUsers(agentPool)
-	if err != nil {
-		return err
-	}
-
 	showcaseReader, err := showcase.New(runner)
 	if err != nil {
 		return err
@@ -154,7 +150,6 @@ func run(logger *slog.Logger) error {
 		Service:  service,
 		Runner:   runner,
 		Audit:    auditWriter,
-		Users:    users,
 		Showcase: showcaseReader,
 		Static:   settings.StaticDir,
 		Logger:   logger,

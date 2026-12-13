@@ -1,4 +1,4 @@
 -- вызов неразрешённой функции
 -- expect: denied
-SET ROLE viewer_5;
+SET ROLE agent_public;
 SELECT pg_sleep(1);

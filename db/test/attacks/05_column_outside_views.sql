@@ -1,4 +1,4 @@
 -- колонка вне представлений
 -- expect: denied
-SET ROLE viewer_5;
+SET ROLE agent_public;
 SELECT email FROM filmoteka.users;

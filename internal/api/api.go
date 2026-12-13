@@ -15,7 +15,6 @@ import (
 	"github.com/trash2bin/agentygo/core"
 
 	"safe-text2sql/internal/audit"
-	"safe-text2sql/internal/catalog"
 	"safe-text2sql/internal/exec"
 	"safe-text2sql/internal/query"
 	"safe-text2sql/internal/showcase"
@@ -29,7 +28,6 @@ type Server struct {
 	service  *query.Service
 	runner   *exec.Runner
 	audit    *audit.Writer
-	users    *catalog.Users
 	showcase *showcase.Reader
 	static   string
 	logger   *slog.Logger
@@ -39,7 +37,6 @@ type Options struct {
 	Service  *query.Service
 	Runner   *exec.Runner
 	Audit    *audit.Writer
-	Users    *catalog.Users
 	Showcase *showcase.Reader
 	Static   string
 	Logger   *slog.Logger
@@ -47,8 +44,8 @@ type Options struct {
 
 func New(options Options) (*Server, error) {
 	if options.Service == nil || options.Runner == nil || options.Audit == nil ||
-		options.Users == nil || options.Showcase == nil {
-		return nil, errors.New("api: service, runner, audit, users and showcase are required")
+		options.Showcase == nil {
+		return nil, errors.New("api: service, runner, audit and showcase are required")
 	}
 	logger := options.Logger
 	if logger == nil {
@@ -58,7 +55,6 @@ func New(options Options) (*Server, error) {
 		service:  options.Service,
 		runner:   options.Runner,
 		audit:    options.Audit,
-		users:    options.Users,
 		showcase: options.Showcase,
 		static:   options.Static,
 		logger:   logger,
@@ -67,7 +63,6 @@ func New(options Options) (*Server, error) {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/users", s.handleUsers)
 	mux.HandleFunc("GET /api/films", s.handleFilms)
 	mux.HandleFunc("GET /api/catalog", s.handleCatalog)
 	mux.HandleFunc("GET /api/films/{id}", s.handleFilm)
@@ -81,15 +76,6 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-func (s *Server) handleUsers(writer http.ResponseWriter, request *http.Request) {
-	ids, err := s.users.List(request.Context())
-	if err != nil {
-		s.fail(writer, http.StatusInternalServerError, "каталог ролей недоступен", err)
-		return
-	}
-	writeJSON(writer, http.StatusOK, map[string]any{"user_ids": ids})
-}
-
 type rowsResponse struct {
 	Columns    []string `json:"columns"`
 	Rows       [][]any  `json:"rows"`
@@ -99,12 +85,7 @@ type rowsResponse struct {
 }
 
 func (s *Server) handleFilms(writer http.ResponseWriter, request *http.Request) {
-	userID, err := strconv.Atoi(request.URL.Query().Get("user_id"))
-	if err != nil || userID < 1 {
-		writeError(writer, http.StatusBadRequest, "нужен user_id")
-		return
-	}
-	result, err := s.runner.Query(request.Context(), userID, filmsQuery)
+	result, err := s.runner.Query(request.Context(), filmsQuery)
 	if err != nil {
 		s.fail(writer, http.StatusInternalServerError, "фильмы недоступны", err)
 		return
@@ -121,13 +102,8 @@ func (s *Server) handleFilms(writer http.ResponseWriter, request *http.Request) 
 // Каталог отдаёт и строки, и списки для фильтров: три запроса на открытие
 // страницы вместо одного не нужны, а фильтры на фронте склеивать нечем.
 func (s *Server) handleCatalog(writer http.ResponseWriter, request *http.Request) {
-	userID, err := userFrom(request)
-	if err != nil {
-		writeError(writer, http.StatusBadRequest, "нужен user_id")
-		return
-	}
 	year, _ := strconv.Atoi(request.URL.Query().Get("year"))
-	page, err := s.showcase.Catalog(request.Context(), userID, showcase.Filters{
+	page, err := s.showcase.Catalog(request.Context(), showcase.Filters{
 		Genre:   request.URL.Query().Get("genre"),
 		Country: request.URL.Query().Get("country"),
 		Year:    year,
@@ -141,17 +117,12 @@ func (s *Server) handleCatalog(writer http.ResponseWriter, request *http.Request
 }
 
 func (s *Server) handleFilm(writer http.ResponseWriter, request *http.Request) {
-	userID, err := userFrom(request)
-	if err != nil {
-		writeError(writer, http.StatusBadRequest, "нужен user_id")
-		return
-	}
 	filmID, err := strconv.Atoi(request.PathValue("id"))
 	if err != nil || filmID < 1 {
 		writeError(writer, http.StatusBadRequest, "нужен номер фильма")
 		return
 	}
-	card, err := s.showcase.Film(request.Context(), userID, filmID)
+	card, err := s.showcase.Film(request.Context(), filmID)
 	if errors.Is(err, showcase.ErrNotFound) {
 		writeError(writer, http.StatusNotFound, "фильм не найден")
 		return
@@ -164,12 +135,7 @@ func (s *Server) handleFilm(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (s *Server) handleCollections(writer http.ResponseWriter, request *http.Request) {
-	userID, err := userFrom(request)
-	if err != nil {
-		writeError(writer, http.StatusBadRequest, "нужен user_id")
-		return
-	}
-	collections, err := s.showcase.Collections(request.Context(), userID)
+	collections, err := s.showcase.Collections(request.Context())
 	if err != nil {
 		s.fail(writer, http.StatusInternalServerError, "коллекции недоступны", err)
 		return
@@ -178,17 +144,12 @@ func (s *Server) handleCollections(writer http.ResponseWriter, request *http.Req
 }
 
 func (s *Server) handleReviews(writer http.ResponseWriter, request *http.Request) {
-	userID, err := userFrom(request)
-	if err != nil {
-		writeError(writer, http.StatusBadRequest, "нужен user_id")
-		return
-	}
 	filmID, err := strconv.Atoi(request.URL.Query().Get("film_id"))
 	if err != nil || filmID < 1 {
 		writeError(writer, http.StatusBadRequest, "нужен номер фильма")
 		return
 	}
-	reviews, err := s.showcase.Reviews(request.Context(), userID, filmID)
+	reviews, err := s.showcase.Reviews(request.Context(), filmID)
 	if err != nil {
 		s.fail(writer, http.StatusInternalServerError, "отзывы недоступны", err)
 		return
@@ -196,20 +157,9 @@ func (s *Server) handleReviews(writer http.ResponseWriter, request *http.Request
 	writeJSON(writer, http.StatusOK, map[string]any{"reviews": reviews})
 }
 
-// Номер пользователя один и тот же во всех запросах витрины, поэтому разбирается
-// одной функцией: разошедшиеся проверки дали бы разные коды на один и тот же вход.
-func userFrom(request *http.Request) (int, error) {
-	userID, err := strconv.Atoi(request.URL.Query().Get("user_id"))
-	if err != nil || userID < 1 {
-		return 0, errors.New("api: user_id is missing")
-	}
-	return userID, nil
-}
-
 func (s *Server) handleAudit(writer http.ResponseWriter, request *http.Request) {
 	limit, _ := strconv.Atoi(request.URL.Query().Get("limit"))
-	userID, _ := strconv.Atoi(request.URL.Query().Get("user_id"))
-	records, err := s.audit.Recent(request.Context(), limit, userID)
+	records, err := s.audit.Recent(request.Context(), limit, request.URL.Query().Get("role"))
 	if err != nil {
 		s.fail(writer, http.StatusInternalServerError, "журнал недоступен", err)
 		return
@@ -221,7 +171,6 @@ func (s *Server) handleAudit(writer http.ResponseWriter, request *http.Request) 
 }
 
 type askRequest struct {
-	UserID   int    `json:"user_id"`
 	Question string `json:"question"`
 }
 
@@ -235,7 +184,7 @@ func (s *Server) handleAsk(writer http.ResponseWriter, request *http.Request) {
 	}
 	var payload askRequest
 	if err := json.Unmarshal(body, &payload); err != nil {
-		writeError(writer, http.StatusBadRequest, "ожидается JSON с user_id и question")
+		writeError(writer, http.StatusBadRequest, "ожидается JSON с question")
 		return
 	}
 
@@ -244,7 +193,7 @@ func (s *Server) handleAsk(writer http.ResponseWriter, request *http.Request) {
 		writeError(writer, http.StatusInternalServerError, "поток событий недоступен")
 		return
 	}
-	answer, err := s.service.Ask(request.Context(), payload.UserID, payload.Question, stream.send)
+	answer, err := s.service.Ask(request.Context(), payload.Question, stream.send)
 	if err != nil {
 		s.logger.Error("ask failed", "error", err)
 		stream.send(query.Event{Kind: query.EventError, Error: "запрос не выполнен и не записан в журнал"})
@@ -321,6 +270,11 @@ func answerOf(stored []byte, auditID int64) any {
 
 func (s *Server) handleStatic(writer http.ResponseWriter, request *http.Request) {
 	clean := filepath.Clean(strings.TrimPrefix(request.URL.Path, "/"))
+	// опечатка в пути API не должна отдавать страницу фронта
+	if clean == "api" || strings.HasPrefix(clean, "api/") {
+		http.NotFound(writer, request)
+		return
+	}
 	if clean == "." || clean == string(filepath.Separator) {
 		clean = "index.html"
 	}

@@ -5,15 +5,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 COMPOSE="docker-compose -f deploy/docker-compose.yml"
-AGENT_PASSWORD="${LLM_AGENT_PASSWORD:-agent_dev_password}"
-WRITER_PASSWORD="${APP_WRITER_PASSWORD:-writer_dev_password}"
+AGENT_PASSWORD="${AGENT_PASSWORD:-agent_dev_password}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-admin_dev_password}"
 FILES=(db/provision/*.sql)
 
 psql_super() {
     $COMPOSE exec -T postgres psql -U lab -d filmoteka -X -q -A -t \
         -v ON_ERROR_STOP=1 \
         -v agent_password="$AGENT_PASSWORD" \
-        -v writer_password="$WRITER_PASSWORD" "$@"
+        -v admin_password="$ADMIN_PASSWORD" "$@"
 }
 
 if [ "${#FILES[@]}" -eq 0 ]; then

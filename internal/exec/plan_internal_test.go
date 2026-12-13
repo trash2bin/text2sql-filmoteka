@@ -2,7 +2,7 @@ package exec
 
 import "testing"
 
-// План снят на стенде под viewer_1 для запроса
+// План снят на стенде под публичным профилем для запроса
 // SELECT f.title FROM api.films f JOIN api.film_genres g ON g.film_id = f.film_id ORDER BY f.title
 const standPlan = `[{"Plan":{
 	"Node Type":"Sort","Startup Cost":178.61,"Total Cost":184.26,"Plan Rows":2260,

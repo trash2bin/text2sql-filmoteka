@@ -10,6 +10,8 @@ import (
 // функцией, потому что копия списка полей в сервере и в сквозных тестах уже
 // расходилась: тесты гоняли стартовый текст без правил.
 type Settings struct {
+	// AgentRole профиль исполнения: имя роли, под которой идут запросы.
+	AgentRole     string
 	MaxRows       int
 	NoPromptRules bool
 	MaxQueryCost  float64
@@ -23,6 +25,7 @@ type Settings struct {
 
 func SettingsFrom(settings config.Config) Settings {
 	return Settings{
+		AgentRole:     settings.AgentRole,
 		MaxRows:       settings.MaxRows,
 		NoPromptRules: !settings.PromptRules,
 		MaxQueryCost:  settings.MaxQueryCost,

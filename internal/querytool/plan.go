@@ -11,7 +11,7 @@ import (
 // строки означают, что запрос можно исполнять; иначе это слой и причина отказа.
 // Ошибка плана относится к СУБД: отклонила она, а не проверка дерева.
 func (p *Provider) inspect(ctx context.Context, canonical string) (string, string) {
-	plan, err := p.runner.Explain(ctx, p.userID, canonical)
+	plan, err := p.runner.Explain(ctx, canonical)
 	if err != nil {
 		return audit.LayerDatabase, "query plan is not available: " + exec.Reason(ctx, err)
 	}

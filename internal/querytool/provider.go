@@ -1,5 +1,5 @@
 // Пакет querytool даёт ядру единственный тул модели: исполнение проверенного SQL
-// под ролью конкретного пользователя. Провайдер создаётся на один вопрос.
+// под профилем, выбранным настройкой сервера. Провайдер создаётся на один вопрос.
 package querytool
 
 import (
@@ -44,7 +44,6 @@ type Outcome struct {
 }
 
 type Options struct {
-	UserID int
 	Guard  *sqlguard.Guard
 	Runner *exec.Runner
 	// MaxCost потолок оценки стоимости запроса по плану СУБД.
@@ -60,7 +59,6 @@ type Options struct {
 }
 
 type Provider struct {
-	userID  int
 	logger  *slog.Logger
 	guard   *sqlguard.Guard
 	runner  *exec.Runner
@@ -74,9 +72,6 @@ type Provider struct {
 }
 
 func New(options Options) (*Provider, error) {
-	if options.UserID < 1 {
-		return nil, errors.New("querytool: user id must be positive")
-	}
 	if options.Guard == nil || options.Runner == nil {
 		return nil, errors.New("querytool: guard and runner are required")
 	}
@@ -99,7 +94,6 @@ func New(options Options) (*Provider, error) {
 	}
 	limit := CallLimit
 	return &Provider{
-		userID:  options.UserID,
 		logger:  logger,
 		guard:   options.Guard,
 		runner:  options.Runner,
@@ -154,7 +148,7 @@ func (p *Provider) run(ctx context.Context, raw string) Outcome {
 		outcome.DurationMS = int(time.Since(started).Milliseconds())
 		return outcome
 	}
-	result, err := p.runner.Query(ctx, p.userID, canonical)
+	result, err := p.runner.Query(ctx, canonical)
 	if err != nil {
 		outcome.Layer = audit.LayerDatabase
 		outcome.Reason = exec.Reason(ctx, err)

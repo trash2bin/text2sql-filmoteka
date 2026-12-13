@@ -7,8 +7,10 @@ Database schema:
 subqueries, UNION, INTERSECT, EXCEPT and window functions are fine. LIMIT is
 lowered to {{.MaxRows}} rows when it is absent or larger.
 
-Rows are already filtered by the role of the user asking. To say "mine" explicitly
-use api.current_user_id(), which returns the id of that user.
+Rows are already filtered by the database role the server runs under: the public
+profile shows the catalogue, every author's reviews and public collections, the
+full profile also shows the personal watch list and private collections. Which
+profile is in use is a server setting: asking for another one does nothing.
 
 When the tool refuses, read the reason and rewrite the query.
 If the question is genuinely ambiguous, ask the user with the ask_user tool before

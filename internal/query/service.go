@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +65,8 @@ func New(options Options) (*Service, error) {
 		return nil, errors.New("query: input guard is required")
 	case options.Guard == nil || options.Runner == nil || options.Audit == nil:
 		return nil, errors.New("query: guard, runner and audit are required")
+	case options.AgentRole == "":
+		return nil, errors.New("query: AgentRole is required")
 	case options.MaxRows < 1:
 		return nil, errors.New("query: MaxRows must be positive")
 	case options.MaxQueryCost <= 0:
@@ -91,7 +92,7 @@ func New(options Options) (*Service, error) {
 
 // Вопрос проходит сессию ядра, ответ берётся из первого успешного вызова тула.
 // emit получает кадры по ходу прогона; nil означает «не показывать».
-func (s *Service) Ask(ctx context.Context, userID int, question string, emit func(Event)) (Answer, error) {
+func (s *Service) Ask(ctx context.Context, question string, emit func(Event)) (Answer, error) {
 	started := time.Now()
 	question = strings.TrimSpace(question)
 	trace := &Trace{}
@@ -106,21 +107,17 @@ func (s *Service) Ask(ctx context.Context, userID int, question string, emit fun
 		}
 	}
 
-	if userID < 1 {
-		return s.refuse(ctx, userID, question, audit.LayerGuard, "user id is missing", trace.Bytes(), started)
-	}
 	if !s.options.ModelReady {
-		return s.refuse(ctx, userID, question, audit.LayerModel, "model is not configured", trace.Bytes(), started)
+		return s.refuse(ctx, question, audit.LayerModel, "model is not configured", trace.Bytes(), started)
 	}
 	if err := s.options.Input.Validate(question); err != nil {
-		return s.refuse(ctx, userID, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
+		return s.refuse(ctx, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
 	}
 
 	// тул исполняется горутиной ядра, поэтому исход приходит каналом, а кадры пишет
 	// только цикл чтения событий: один писатель в поток и в ход прогона
 	observations := make(chan querytool.Outcome, querytool.CallLimit)
 	provider, err := querytool.New(querytool.Options{
-		UserID:  userID,
 		Guard:   s.options.Guard,
 		Runner:  s.options.Runner,
 		MaxCost: s.options.MaxQueryCost,
@@ -150,16 +147,16 @@ func (s *Service) Ask(ctx context.Context, userID int, question string, emit fun
 
 	session, err := service.Start(ctx, agent.StartRequest{
 		FrontID:      frontID,
-		UserID:       strconv.Itoa(userID),
+		UserID:       frontID,
 		Text:         question,
 		SystemPrompt: s.prompt,
 	})
 	if err != nil {
 		if errors.Is(err, guard.ErrRejected) {
-			return s.refuse(ctx, userID, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
+			return s.refuse(ctx, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
 		}
 		s.logger.Warn("session did not start", "error", err)
-		return s.refuse(ctx, userID, question, audit.LayerModel, "model did not answer", trace.Bytes(), started)
+		return s.refuse(ctx, question, audit.LayerModel, "model did not answer", trace.Bytes(), started)
 	}
 	sessionID = session.ID
 	send(Event{Kind: "session", Admin: s.options.Admin})
@@ -169,7 +166,7 @@ func (s *Service) Ask(ctx context.Context, userID int, question string, emit fun
 
 	outcome, ok := provider.Result()
 	if !ok && text != "" && status == core.StatusSucceeded {
-		return s.answerText(ctx, userID, question, text, trace.Bytes(), started)
+		return s.answerText(ctx, question, text, trace.Bytes(), started)
 	}
 	if !ok {
 		layer := audit.LayerModel
@@ -180,10 +177,10 @@ func (s *Service) Ask(ctx context.Context, userID int, question string, emit fun
 		if status == core.StatusCancelled && failure == "" {
 			reason = "session cancelled"
 		}
-		return s.refuse(ctx, userID, question, layer, reason, trace.Bytes(), started)
+		return s.refuse(ctx, question, layer, reason, trace.Bytes(), started)
 	}
 	if outcome.Decision != "allowed" {
-		return s.refuse(ctx, userID, question, outcome.Layer, outcome.Reason, trace.Bytes(), started)
+		return s.refuse(ctx, question, outcome.Layer, outcome.Reason, trace.Bytes(), started)
 	}
 
 	answer := normalise(Answer{
@@ -199,7 +196,7 @@ func (s *Service) Ask(ctx context.Context, userID int, question string, emit fun
 		DurationMS: int(time.Since(started).Milliseconds()),
 	})
 	auditID, err := s.write(ctx, audit.Entry{
-		UserID:      userID,
+		Profile:     s.options.AgentRole,
 		Question:    question,
 		Fingerprint: Fingerprint(outcome.SQL),
 		Decision:    audit.DecisionAllowed,

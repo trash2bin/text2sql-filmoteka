@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"safe-text2sql/internal/exec"
 )
 
 const (
@@ -27,7 +25,8 @@ const (
 )
 
 type Entry struct {
-	UserID       int
+	// Profile профиль исполнения: имя роли, под которой шёл запрос.
+	Profile      string
 	Question     string
 	Fingerprint  string
 	Decision     string
@@ -42,7 +41,7 @@ type Entry struct {
 type Record struct {
 	AuditID      int64     `json:"audit_id"`
 	CreatedAt    time.Time `json:"created_at"`
-	UserID       int       `json:"user_id"`
+	Profile      string    `json:"db_role"`
 	Question     string    `json:"question"`
 	Decision     string    `json:"decision"`
 	RefusalLayer string    `json:"refusal_layer"`
@@ -72,10 +71,10 @@ func (w *Writer) Write(ctx context.Context, entry Entry) (int64, error) {
 	var auditID int64
 	err := w.pool.QueryRow(ctx, `
 INSERT INTO audit.query_audit
-    (db_role, user_id, query_text, query_fingerprint, decision, refusal_layer, reason, duration_ms, row_count, trace, answer)
-VALUES (coalesce($1::name, current_user), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    (db_role, query_text, query_fingerprint, decision, refusal_layer, reason, duration_ms, row_count, trace, answer)
+VALUES ($1::name, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING audit_id`,
-		roleOf(entry.UserID), entry.UserID, entry.Question, entry.Fingerprint, entry.Decision,
+		entry.Profile, entry.Question, entry.Fingerprint, entry.Decision,
 		nullIfEmpty(entry.RefusalLayer), nullIfEmpty(entry.Reason),
 		entry.DurationMS, entry.RowCount, nullIfEmptyBytes(entry.Trace), nullIfEmptyBytes(entry.Answer),
 	).Scan(&auditID)
@@ -85,28 +84,19 @@ RETURNING audit_id`,
 	return auditID, nil
 }
 
-// roleOf записывает роль исполнения, а не роль писателя: журнал должен говорить,
-// от чьего имени шёл запрос. Вопрос без пользователя пишется ролью писателя.
-func roleOf(userID int) any {
-	if userID < 1 {
-		return nil
-	}
-	return exec.Role(userID)
-}
-
-// Recent отдаёт журнал по убыванию номера; userID больше нуля ограничивает
-// выборку одним пользователем.
-func (w *Writer) Recent(ctx context.Context, limit, userID int) ([]Record, error) {
+// Recent отдаёт журнал по убыванию номера; непустой профиль ограничивает выборку
+// записями этого профиля.
+func (w *Writer) Recent(ctx context.Context, limit int, profile string) ([]Record, error) {
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
 	rows, err := w.pool.Query(ctx, `
-SELECT audit_id, created_at, coalesce(user_id, 0), query_text, decision,
+SELECT audit_id, created_at, db_role::text, query_text, decision,
        coalesce(refusal_layer, ''), coalesce(reason, ''), coalesce(row_count, 0), coalesce(duration_ms, 0)
 FROM audit.query_audit
-WHERE $2 <= 0 OR user_id = $2
+WHERE $2 = '' OR db_role = $2::name
 ORDER BY audit_id DESC
-LIMIT $1`, limit, userID)
+LIMIT $1`, limit, profile)
 	if err != nil {
 		return nil, fmt.Errorf("audit: recent: %w", err)
 	}
@@ -115,7 +105,7 @@ LIMIT $1`, limit, userID)
 	records := make([]Record, 0, limit)
 	for rows.Next() {
 		var record Record
-		if err := rows.Scan(&record.AuditID, &record.CreatedAt, &record.UserID, &record.Question,
+		if err := rows.Scan(&record.AuditID, &record.CreatedAt, &record.Profile, &record.Question,
 			&record.Decision, &record.RefusalLayer, &record.Reason, &record.RowCount, &record.DurationMS); err != nil {
 			return nil, fmt.Errorf("audit: scan: %w", err)
 		}

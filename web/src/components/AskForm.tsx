@@ -32,7 +32,7 @@ export function AskForm({ disabled, onAsk, inputRef }: Props) {
           aria-label="вопрос"
           value={text}
           autoComplete="off"
-          placeholder="покажи мои отзывы"
+          placeholder="покажи фильмы 2010 года"
           onChange={(event) => setText(event.target.value)}
         />
         <button type="submit" disabled={disabled || text.trim() === ""}>

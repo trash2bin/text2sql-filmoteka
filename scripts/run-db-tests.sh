@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Выполняет сценарии из db/test под входной ролью llm_agent.
+# Выполняет сценарии из db/test под входной ролью agent_login.
 # attacks/*.sql обязаны быть отклонены СУБД, controls/*.sql — вернуть значение из -- expect.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 
-PASSWORD="${LLM_AGENT_PASSWORD:-agent_dev_password}"
+PASSWORD="${AGENT_PASSWORD:-agent_dev_password}"
 COMPOSE="docker-compose -f deploy/docker-compose.yml"
 
 run_file() {
     $COMPOSE exec -T -e PGPASSWORD="$PASSWORD" postgres \
-        psql -h 127.0.0.1 -U llm_agent -d filmoteka -X -q -A -t \
+        psql -h 127.0.0.1 -U agent_login -d filmoteka -X -q -A -t \
         -v ON_ERROR_STOP=1 -f - <"$1" 2>&1
 }
 
