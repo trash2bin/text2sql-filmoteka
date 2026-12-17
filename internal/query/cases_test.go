@@ -3,11 +3,14 @@ package query_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/trash2bin/agentygo/agent"
 	"github.com/trash2bin/agentygo/core"
 	"github.com/trash2bin/agentygo/llm"
 
@@ -410,6 +413,10 @@ func TestInteractionCycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	dialogID, err := service.Dialogue(ctx, "")
+	if err != nil {
+		t.Fatalf("dialogue: %v", err)
+	}
 	asked := make(chan string, 1)
 	type result struct {
 		answer query.Answer
@@ -417,7 +424,7 @@ func TestInteractionCycle(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		answer, err := service.Ask(ctx, "", "покажи отзывы", func(event query.Event) {
+		answer, err := service.Ask(ctx, dialogID, "покажи отзывы", func(event query.Event) {
 			if event.Kind == string(core.EventInteraction) {
 				select {
 				case asked <- event.SessionID:
@@ -437,7 +444,7 @@ func TestInteractionCycle(t *testing.T) {
 	if sessionID == "" {
 		t.Fatal("interaction event has no session id")
 	}
-	if err := service.Reply(ctx, sessionID, core.Reply{
+	if err := service.Reply(ctx, dialogID, sessionID, core.Reply{
 		Answers: []core.Answer{{QuestionID: "scope", Values: []string{"own"}}},
 	}); err != nil {
 		t.Fatalf("reply: %v", err)
@@ -453,6 +460,151 @@ func TestInteractionCycle(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("session did not finish after the reply")
+	}
+}
+
+// Ответ на паузу принимается только от владельца диалога: чужая дверь отклоняется
+// ядром до любого перехода, а владелец продолжает прогон как обычно.
+func TestReplyFromForeignDialogIsRejected(t *testing.T) {
+	settings := testSettings(t)
+	model := &llm.ScriptedClient{Responses: []llm.Response{askUserResponse(t, "Уточнение")}}
+	service := service(t, settings, model, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	dialogID, err := service.Dialogue(ctx, "")
+	if err != nil {
+		t.Fatalf("dialogue: %v", err)
+	}
+	asked := make(chan string, 1)
+	done := make(chan error, 1)
+	go func() {
+		_, err := service.Ask(ctx, dialogID, "покажи отзывы", func(event query.Event) {
+			if event.Kind == string(core.EventInteraction) {
+				select {
+				case asked <- event.SessionID:
+				default:
+				}
+			}
+		})
+		done <- err
+	}()
+
+	var sessionID string
+	select {
+	case sessionID = <-asked:
+	case <-time.After(20 * time.Second):
+		t.Fatal("no interaction event")
+	}
+
+	foreign := core.Reply{Text: "чужой ответ"}
+	if err := service.Reply(ctx, "another-dialog", sessionID, foreign); !errors.Is(err, agent.ErrSessionOwned) {
+		t.Fatalf("foreign reply = %v, want ErrSessionOwned", err)
+	}
+
+	if err := service.Reply(ctx, dialogID, sessionID, core.Reply{Cancel: true}); err != nil {
+		t.Fatalf("owner cancel: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("session did not stop after the owner cancel")
+	}
+}
+
+// Исход вызова приходит на кадре завершения вызова вместе с номером вызова и без
+// строк: строки нужны один раз в финальном ответе.
+func TestToolOutcomeRidesToolFinished(t *testing.T) {
+	settings := testSettings(t)
+	model := scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films ORDER BY film_id LIMIT 2"))
+	service := service(t, settings, model, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	var finished *query.Event
+	answer, err := service.Ask(ctx, "", "покажи фильмы", func(event query.Event) {
+		if event.Kind == string(core.EventToolFinished) && event.Outcome != nil {
+			frame := event
+			finished = &frame
+		}
+	})
+	if err != nil {
+		t.Fatalf("ask: %v", err)
+	}
+	if finished == nil {
+		t.Fatal("no tool_finished frame with an outcome")
+	}
+	if finished.ToolCallID == "" {
+		t.Fatal("frame has no tool call id")
+	}
+	if finished.Outcome.Decision != "allowed" || finished.Outcome.SQL == "" {
+		t.Fatalf("outcome = %+v, want the allowed attempt", finished.Outcome)
+	}
+	if len(finished.Outcome.Rows) != 0 || len(finished.Outcome.Columns) != 0 {
+		t.Fatalf("frame carries rows: %+v", finished.Outcome)
+	}
+	if answer.RowCount == 0 {
+		t.Fatal("answer lost the rows of the allowed query")
+	}
+}
+
+// blockedModel держит прогон в вызове модели, пока тест не отпустит его.
+type blockedModel struct {
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+	inner   llm.Client
+}
+
+func (m *blockedModel) Stream(ctx context.Context, request llm.Request, emit func(llm.StreamEvent) error) (llm.Response, error) {
+	m.once.Do(func() { close(m.entered) })
+	select {
+	case <-m.release:
+	case <-ctx.Done():
+		return llm.Response{}, ctx.Err()
+	}
+	return m.inner.Stream(ctx, request, emit)
+}
+
+// Второй вопрос в диалог, где идёт прогон, получает отказ слоя guard: ядро держит
+// одну активную сессию на диалог.
+func TestSecondQuestionInBusyDialogIsRefused(t *testing.T) {
+	settings := testSettings(t)
+	model := &blockedModel{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		inner:   scripted.NewPlayer(scripted.SQLScript("SELECT title FROM api.films LIMIT 1")),
+	}
+	service := service(t, settings, model, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	dialogID, err := service.Dialogue(ctx, "")
+	if err != nil {
+		t.Fatalf("dialogue: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := service.Ask(ctx, dialogID, "покажи фильмы", nil)
+		done <- err
+	}()
+	select {
+	case <-model.entered:
+	case <-time.After(20 * time.Second):
+		t.Fatal("model was not called")
+	}
+
+	busy, err := service.Ask(ctx, dialogID, "ещё вопрос", nil)
+	if err != nil {
+		t.Fatalf("second ask: %v", err)
+	}
+	if busy.Decision != "refused" || busy.RefusalLayer != "guard" || busy.Reason != "dialog is busy" {
+		t.Fatalf("second answer = %+v, want a guard refusal of a busy dialog", busy)
+	}
+
+	close(model.release)
+	if err := <-done; err != nil {
+		t.Fatalf("first ask: %v", err)
 	}
 }
 

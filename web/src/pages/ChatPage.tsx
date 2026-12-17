@@ -1,63 +1,36 @@
-import { useCallback, useEffect, useState } from "react";
-import { getFilms, isMock } from "../api";
-import type { FilmsResponse } from "../api";
-import { errorText } from "../format";
 import type { Conversation } from "../useConversation";
+import { useStickyThread } from "../useStickyThread";
 import { AskForm } from "../components/AskForm";
-import { FilmsPanel } from "../components/FilmsPanel";
 import { History } from "../components/History";
 import { Thread } from "../components/Thread";
+import { SiteShell } from "../site/SiteShell";
 
 interface Props {
   conversation: Conversation;
 }
 
 /**
- * Прежний экран: вопрос, карточка ответа и история на одной странице. Остаётся
- * маршрутом /chat — по нему удобно сравнивать с панелью на сайте.
+ * Страница разговора: та же оболочка и те же реплики, что на сайте, но во всю
+ * ширину. Вопрос задаётся снизу, лента прокручивается к последнему ходу, а
+ * журнал прогонов стоит сбоку — по нему открывается прошлый ответ.
  */
 export function ChatPage({ conversation }: Props) {
-  const { view, turns, asking, replying, pending } = conversation;
-  const [films, setFilms] = useState<FilmsResponse | null>(null);
-  const [filmsLoading, setFilmsLoading] = useState(false);
-  const [filmsError, setFilmsError] = useState("");
-
-  const loadFilms = useCallback(async () => {
-    setFilmsLoading(true);
-    try {
-      setFilms(await getFilms());
-      setFilmsError("");
-    } catch (error: unknown) {
-      setFilms(null);
-      setFilmsError(errorText(error));
-    } finally {
-      setFilmsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadFilms();
-  }, [loadFilms]);
+  const { view, turns, asking, replying, pending, history, historyError } = conversation;
+  const thread = useStickyThread(turns, pending);
 
   return (
-    <div className="app">
-      <main className="main">
-        <header className="head">
-          <h1>safe-text2sql</h1>
-          {isMock && <span className="tag">mock</span>}
-        </header>
+    <div className="site">
+      <SiteShell current="chat" assistant={false} />
 
-        <section className="ask" aria-labelledby="ask-title">
-          <h2 id="ask-title">вопрос</h2>
-          <div className="ask-actions">
-            <AskForm disabled={asking} onAsk={(question) => void conversation.ask(question)} />
-            <button type="button" className="ghost" onClick={conversation.newDialog}>
-              новый диалог
-            </button>
-          </div>
-
-          <div className="answers">
-            {view === null && <p className="muted">задайте вопрос или выберите прогон в истории</p>}
+      <div className="chat-page">
+        <main className="chat-main">
+          <div className="chat-thread" ref={thread.ref} onScroll={thread.onScroll}>
+            {view === null && (
+              <p className="chat-empty">
+                спросите про фильмы: ответ придёт из витрины, а ход прогона можно раскрыть
+                под ответом
+              </p>
+            )}
             <Thread
               turns={turns}
               pending={pending}
@@ -65,22 +38,27 @@ export function ChatPage({ conversation }: Props) {
               onReply={conversation.reply}
             />
           </div>
-        </section>
 
-        <FilmsPanel
-          films={films}
-          loading={filmsLoading}
-          error={filmsError}
-          onReload={() => void loadFilms()}
-        />
-      </main>
+          <div className="chat-composer">
+            <AskForm
+              disabled={asking}
+              onAsk={(question) => void conversation.ask(question)}
+            />
+            <button type="button" className="ghost" onClick={conversation.newDialog}>
+              новый диалог
+            </button>
+          </div>
+        </main>
 
-      <History
-        entries={conversation.history}
-        error={conversation.historyError}
-        selected={view?.auditId ?? null}
-        onSelect={conversation.select}
-      />
+        <aside className="chat-side">
+          <History
+            entries={history}
+            error={historyError}
+            selected={view?.auditId ?? null}
+            onSelect={conversation.select}
+          />
+        </aside>
+      </div>
     </div>
   );
 }

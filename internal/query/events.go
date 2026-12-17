@@ -25,6 +25,8 @@ type Event struct {
 	ToolCallID  string            `json:"tool_call_id,omitempty"`
 	ToolName    string            `json:"tool_name,omitempty"`
 	Interaction *core.Interaction `json:"interaction,omitempty"`
+	// Failure типизированная причина провала вызова тула: подпись делает интерфейс.
+	Failure string `json:"failure,omitempty"`
 	// Admin стоит только в первом кадре: по нему интерфейс решает, рисовать ли
 	// рассуждение, и второго запроса про глубину разбора не делает.
 	Admin   bool               `json:"admin,omitempty"`
@@ -40,7 +42,20 @@ func eventFrom(event core.Event) Event {
 		ToolCallID:  event.ToolCallID,
 		ToolName:    event.ToolName,
 		Interaction: event.Interaction,
+		Failure:     string(event.Failure),
 	}
+}
+
+// outcomeOf читает исход вызова из вывода тула: ядро кладёт его в кадр завершения.
+func outcomeOf(event core.Event) (querytool.Outcome, bool) {
+	if len(event.Output) == 0 {
+		return querytool.Outcome{}, false
+	}
+	var outcome querytool.Outcome
+	if err := json.Unmarshal(event.Output, &outcome); err != nil {
+		return querytool.Outcome{}, false
+	}
+	return outcome, true
 }
 
 // Копит кадры прогона для журнала. Хвост за пределом объёма отбрасывается:

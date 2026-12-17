@@ -1,12 +1,12 @@
 module safe-text2sql
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/openai/openai-go/v3 v3.98.0
 	github.com/pganalyze/pg_query_go/v6 v6.2.5
-	github.com/trash2bin/agentygo v0.1.4
+	github.com/trash2bin/agentygo v0.1.6
 	google.golang.org/protobuf v1.33.0
 )
 
@@ -20,6 +20,7 @@ require (
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
+	github.com/stretchr/testify v1.12.1 // indirect
 	github.com/tidwall/gjson v1.20.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect
@@ -29,5 +30,3 @@ require (
 	golang.org/x/text v0.42.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 )
-
-replace github.com/trash2bin/agentygo => ../agentygo

@@ -7,7 +7,6 @@ import type {
   Collection,
   Film,
   FilmCard,
-  FilmsResponse,
   RefusalLayer,
   Review,
   RunResponse,
@@ -214,17 +213,6 @@ export async function mockReviews(_filmId: number): Promise<Review[]> {
   return CARD.reviews.map((review) => ({ ...review }));
 }
 
-export async function mockFilms(): Promise<FilmsResponse> {
-  await wait(80);
-  return {
-    columns: FILM_COLUMNS,
-    rows: FILMS,
-    row_count: FILMS.length,
-    truncated: false,
-    duration_ms: 3,
-  };
-}
-
 export async function mockAudit(limit: number, dialog = ""): Promise<AuditResponse> {
   await wait(30);
   const entries = dialog === "" ? auditLog : auditLog.filter((entry) => entry.dialog_id === dialog);
@@ -287,7 +275,8 @@ export async function mockAsk(
       text: "Похоже, вопрос просит того, чего в витрине нет. Попробую всё равно и посмотрю на отказ.",
     });
     onEvent({
-      kind: "tool_result",
+      kind: "tool_finished",
+      tool_call_id: "mock-call",
       tool_name: "run_read_query",
       outcome: { decision: "refused", layer: refusal.layer, reason: refusal.reason, row_count: 0, duration_ms: duration },
     });
@@ -330,9 +319,10 @@ export async function mockAsk(
     text: "Вопрос про фильмы: возьму название и год из витрины, соединю жанры через film_genres.",
   });
   onEvent({ kind: "text", text: "Соберу список фильмов из витрины." });
-  onEvent({ kind: "tool_args_delta", tool_name: "run_read_query", text: shape.sql });
+  onEvent({ kind: "tool_args_delta", tool_call_id: "mock-call", tool_name: "run_read_query", text: shape.sql });
   onEvent({
-    kind: "tool_result",
+    kind: "tool_finished",
+    tool_call_id: "mock-call",
     tool_name: "run_read_query",
     outcome: {
       decision: "allowed",
@@ -391,7 +381,8 @@ export async function mockRun(auditId: number): Promise<RunResponse> {
       { kind: "session", session_id: `mock-${auditId}` },
       { kind: "text", text: "Прогон из истории." },
       {
-        kind: "tool_result",
+        kind: "tool_finished",
+        tool_call_id: "mock-call",
         tool_name: "run_read_query",
         outcome: {
           decision: allowed ? "allowed" : "refused",

@@ -213,13 +213,13 @@ func (s *Store) appendHistory(ctx context.Context, tx pgx.Tx, conversationID str
 		}
 	}
 	history = append(history, messages...)
-	trimmed, err := json.Marshal(trim(history, s.limit))
+	encodedHistory, err := json.Marshal(history)
 	if err != nil {
 		return fmt.Errorf("dialogue: encode history: %w", err)
 	}
 	_, err = tx.Exec(ctx,
 		`UPDATE dialog.conversation SET history = $2, updated_at = now() WHERE id = $1`,
-		conversationID, trimmed)
+		conversationID, encodedHistory)
 	if err != nil {
 		return fmt.Errorf("dialogue: write history: %w", err)
 	}
@@ -263,6 +263,38 @@ func (s *Store) LoadHistory(ctx context.Context, conversationID string) ([]core.
 		return nil, fmt.Errorf("dialogue: decode history: %w", err)
 	}
 	return history, nil
+}
+
+// LoadContext отдаёт то, что уходит модели: хвост истории в пределах предела и без
+// записанных прежними версиями системных сообщений. Сырой лог остаётся в истории.
+func (s *Store) LoadContext(ctx context.Context, conversationID string) ([]core.Message, error) {
+	history, err := s.LoadHistory(ctx, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	kept := make([]core.Message, 0, len(history))
+	for _, message := range trim(history, s.limit) {
+		if message.Role != core.RoleSystem {
+			kept = append(kept, message)
+		}
+	}
+	return kept, nil
+}
+
+// LatestSession отдаёт последнюю сессию диалога: по ней ядро закрывает паузу,
+// оставшуюся от прежнего процесса.
+func (s *Store) LatestSession(ctx context.Context, conversationID string) (core.SessionState, error) {
+	var id string
+	err := s.pool.QueryRow(ctx,
+		`SELECT id FROM dialog.session WHERE conversation_id = $1
+		 ORDER BY updated_at DESC, commit_seq DESC LIMIT 1`, conversationID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return core.SessionState{}, ErrNotFound
+	}
+	if err != nil {
+		return core.SessionState{}, fmt.Errorf("dialogue: latest session: %w", err)
+	}
+	return s.LoadState(ctx, id)
 }
 
 // trim оставляет хвост истории в пределах объёма: последнее сообщение сохраняется

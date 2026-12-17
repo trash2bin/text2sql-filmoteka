@@ -225,7 +225,14 @@ function pendingInteraction(events: StreamEvent[]): Interaction | null {
     if (event.kind === "interaction" && event.interaction !== undefined) {
       const answered = events
         .slice(index + 1)
-        .some((next) => next.kind === "tool_result" || next.kind === "text");
+        .some(
+          (next) =>
+            next.kind === "tool_result" ||
+            next.kind === "tool_started" ||
+            next.kind === "tool_args_delta" ||
+            next.kind === "tool_finished" ||
+            next.kind === "text",
+        );
       return answered ? null : event.interaction;
     }
   }

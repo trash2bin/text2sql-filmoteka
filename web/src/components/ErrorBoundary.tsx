@@ -26,11 +26,9 @@ export class ErrorBoundary extends Component<Props, State> {
       return this.props.children;
     }
     return (
-      <div className="app">
-        <main className="main">
-          <header className="head">
-            <h1>safe-text2sql</h1>
-          </header>
+      <div className="site">
+        <main className="page">
+          <h2 className="page-title">safe-text2sql</h2>
           <p className="error">интерфейс не смог показать ответ: {this.state.message}</p>
           <button type="button" className="button" onClick={() => window.location.reload()}>
             перезагрузить

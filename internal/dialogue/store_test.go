@@ -217,7 +217,7 @@ func TestHistoryOrderAcrossSessions(t *testing.T) {
 	}
 }
 
-func TestHistoryIsTrimmed(t *testing.T) {
+func TestContextIsTrimmedWhileHistoryIsRaw(t *testing.T) {
 	ctx := context.Background()
 	dialogs := store(t, 1)
 	id := newID(t)
@@ -236,8 +236,72 @@ func TestHistoryIsTrimmed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("history: %v", err)
 	}
-	if len(history) != 1 {
-		t.Fatalf("history = %d messages, want the last one only", len(history))
+	if len(history) != 3 {
+		t.Fatalf("history = %d messages, want the whole log", len(history))
+	}
+	contextMessages, err := dialogs.LoadContext(ctx, id)
+	if err != nil {
+		t.Fatalf("context: %v", err)
+	}
+	if len(contextMessages) != 1 {
+		t.Fatalf("context = %d messages, want the last one only", len(contextMessages))
+	}
+}
+
+func TestContextDropsStoredSystemMessages(t *testing.T) {
+	ctx := context.Background()
+	dialogs := store(t, 50000)
+	id := newID(t)
+	if _, err := dialogs.Ensure(ctx, id, id, "agent_public"); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if err := dialogs.CommitTurn(ctx, state(id+"-s1", id, 1), []core.Message{
+		message(core.RoleSystem, "старый промпт"),
+		message(core.RoleUser, "покажи фильмы"),
+	}); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	contextMessages, err := dialogs.LoadContext(ctx, id)
+	if err != nil {
+		t.Fatalf("context: %v", err)
+	}
+	if len(contextMessages) != 1 || contextMessages[0].Role != core.RoleUser {
+		t.Fatalf("context = %+v, want only the user message", contextMessages)
+	}
+	history, err := dialogs.LoadHistory(ctx, id)
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	if len(history) != 2 {
+		t.Fatalf("history = %d messages, want the raw log", len(history))
+	}
+}
+
+func TestLatestSession(t *testing.T) {
+	ctx := context.Background()
+	dialogs := store(t, 50000)
+	id := newID(t)
+	if _, err := dialogs.Ensure(ctx, id, id, "agent_public"); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if _, err := dialogs.LatestSession(ctx, id); !errors.Is(err, dialogue.ErrNotFound) {
+		t.Fatalf("session of an empty conversation err = %v, want ErrNotFound", err)
+	}
+
+	if err := dialogs.CommitTurn(ctx, state(id+"-s1", id, 1), []core.Message{message(core.RoleUser, "первый")}); err != nil {
+		t.Fatalf("commit first: %v", err)
+	}
+	if err := dialogs.CommitTurn(ctx, state(id+"-s2", id, 1), []core.Message{message(core.RoleUser, "второй")}); err != nil {
+		t.Fatalf("commit second: %v", err)
+	}
+
+	latest, err := dialogs.LatestSession(ctx, id)
+	if err != nil {
+		t.Fatalf("latest: %v", err)
+	}
+	if latest.ID != id+"-s2" {
+		t.Fatalf("latest session = %s, want the last one", latest.ID)
 	}
 }
 

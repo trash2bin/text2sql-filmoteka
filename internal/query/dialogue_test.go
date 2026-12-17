@@ -14,6 +14,7 @@ import (
 
 	"safe-text2sql/internal/audit"
 	"safe-text2sql/internal/scripted"
+	"safe-text2sql/internal/stand"
 )
 
 // recorder запоминает запросы к модели: по ним видно, что ушло в контекст.
@@ -177,5 +178,59 @@ func TestHistoryIsNotExecuted(t *testing.T) {
 		if record.DialogID != first.DialogID || record.Decision != audit.DecisionAllowed {
 			t.Fatalf("record = %+v, want the dialogue of the question", record)
 		}
+	}
+}
+
+// Пауза, оставшаяся в хранилище от прежнего процесса, закрывается новым вопросом:
+// иначе она висела бы в ожидании навсегда.
+func TestNewQuestionClosesStoredPause(t *testing.T) {
+	settings := testSettings(t)
+	if os.Getenv("REQUIRE_STAND") != "1" && os.Getenv("DATABASE_ADMIN_DSN") == "" {
+		t.Skip("DATABASE_ADMIN_DSN is empty")
+	}
+	env := stand.New(t, settings, newRecorder("SELECT title FROM api.films ORDER BY film_id LIMIT 3"), true)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+
+	dialogID, err := env.Service.Dialogue(ctx, "")
+	if err != nil {
+		t.Fatalf("dialogue: %v", err)
+	}
+	interaction := &core.Interaction{
+		ID:       "ask-1",
+		Title:    "Уточнение",
+		FreeText: []core.FreeTextQuestion{{ID: "scope", Title: "Что показать?", Required: true}},
+	}
+	paused := core.SessionState{
+		ID:             dialogID + "-paused",
+		UserID:         dialogID,
+		ConversationID: dialogID,
+		Status:         core.StatusWaiting,
+		Budget:         core.Budget{Model: "scripted", MaxTurns: 4},
+		Turns:          1,
+		PendingInput:   interaction,
+		PendingCallID:  interaction.ID,
+		CommitSeq:      1,
+	}
+	if err := env.Dialogs.CommitTurn(ctx, paused, []core.Message{{
+		Role:  core.RoleUser,
+		Parts: []core.Part{{Kind: "text", Text: "покажи фильмы"}},
+	}}); err != nil {
+		t.Fatalf("commit pause: %v", err)
+	}
+
+	answer, err := env.Service.Ask(ctx, dialogID, "покажи фильмы", nil)
+	if err != nil {
+		t.Fatalf("ask: %v", err)
+	}
+	if answer.Decision != audit.DecisionAllowed {
+		t.Fatalf("answer = %+v, want allowed", answer)
+	}
+	stored, err := env.Dialogs.LoadState(ctx, paused.ID)
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	if stored.Status != core.StatusSuperseded {
+		t.Fatalf("status = %q, want the stored pause superseded", stored.Status)
 	}
 }

@@ -1,13 +1,21 @@
 import { isMock } from "../api";
 import { linkProps } from "../router";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface Props {
   current: "catalog" | "collections" | "chat";
-  panelOpen: boolean;
-  onTogglePanel: () => void;
+  panelOpen?: boolean;
+  onTogglePanel?: () => void;
+  /** на странице чата панель не нужна: там тот же разговор во всю ширину */
+  assistant?: boolean;
 }
 
-export function SiteShell({ current, panelOpen, onTogglePanel }: Props) {
+export function SiteShell({
+  current,
+  panelOpen = false,
+  onTogglePanel,
+  assistant = true,
+}: Props) {
   return (
     <header className="site-head">
       <p className="site-logo">фильмотека</p>
@@ -24,9 +32,12 @@ export function SiteShell({ current, panelOpen, onTogglePanel }: Props) {
       </nav>
       <div className="site-right">
         {isMock && <span className="tag">mock</span>}
-        <button type="button" className="ghost" aria-pressed={panelOpen} onClick={onTogglePanel}>
-          ⟡ ассистент
-        </button>
+        <ThemeToggle />
+        {assistant && (
+          <button type="button" className="ghost" aria-pressed={panelOpen} onClick={onTogglePanel}>
+            ассистент
+          </button>
+        )}
       </div>
     </header>
   );

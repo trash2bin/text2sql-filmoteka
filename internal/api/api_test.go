@@ -71,6 +71,21 @@ func TestCatalogHandler(t *testing.T) {
 	if len(narrow.Films) != 2 {
 		t.Fatalf("фильтры дали %d фильмов, want 2", len(narrow.Films))
 	}
+
+	// пустая выборка — пустой список: null ломает разбор на клиенте
+	blank := get(t, handler, "/api/catalog?q=%D0%B7%D0%B7%D0%B7")
+	if blank.Code != http.StatusOK {
+		t.Fatalf("код = %d", blank.Code)
+	}
+	var none struct {
+		Films []json.RawMessage `json:"films"`
+	}
+	if err := json.Unmarshal(blank.Body.Bytes(), &none); err != nil {
+		t.Fatalf("разбор ответа: %v", err)
+	}
+	if none.Films == nil {
+		t.Fatalf("пустая выборка отдана как null: %s", blank.Body.String())
+	}
 }
 
 func TestFilmHandler(t *testing.T) {

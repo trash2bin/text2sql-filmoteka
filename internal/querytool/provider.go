@@ -4,14 +4,11 @@ package querytool
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
-	"github.com/trash2bin/agentygo/core"
 	"github.com/trash2bin/agentygo/tools"
 
 	"safe-text2sql/internal/audit"
@@ -43,6 +40,13 @@ type Outcome struct {
 	DurationMS int      `json:"duration_ms"`
 }
 
+// Frame отдаёт исход без строк и колонок: они приходят один раз в финальном ответе.
+func (o Outcome) Frame() *Outcome {
+	o.Rows = nil
+	o.Columns = nil
+	return &o
+}
+
 type Options struct {
 	Guard  *sqlguard.Guard
 	Runner *exec.Runner
@@ -53,22 +57,18 @@ type Options struct {
 	Base map[string]bool
 	// Logger получает то, что не должно уходить модели: имя отношения из плана.
 	Logger *slog.Logger
-	// Observe получает исход каждой попытки: интерфейс показывает ход прогона,
-	// а журнал сохраняет его для разбора.
-	Observe func(Outcome)
 }
 
+// Provider один тул исполнения запроса: описание и проверку аргументов держит реестр
+// ядра, а исход попытки уходит модели и в поток событий кадром завершения вызова.
 type Provider struct {
+	tools.Provider
+
 	logger  *slog.Logger
 	guard   *sqlguard.Guard
 	runner  *exec.Runner
 	maxCost float64
 	base    map[string]bool
-	observe func(Outcome)
-	defs    []core.ToolDef
-
-	mu       sync.Mutex
-	attempts []Outcome
 }
 
 func New(options Options) (*Provider, error) {
@@ -77,11 +77,6 @@ func New(options Options) (*Provider, error) {
 	}
 	if options.MaxCost <= 0 {
 		return nil, errors.New("querytool: MaxCost must be positive")
-	}
-
-	schema, err := tools.SchemaOf[Input]()
-	if err != nil {
-		return nil, fmt.Errorf("querytool: build schema: %w", err)
 	}
 	logger := options.Logger
 	if logger == nil {
@@ -92,44 +87,32 @@ func New(options Options) (*Provider, error) {
 	if len(options.Base) == 0 {
 		logger.Warn("api views read no relations, every query plan will be refused")
 	}
-	limit := CallLimit
-	return &Provider{
+	provider := &Provider{
 		logger:  logger,
 		guard:   options.Guard,
 		runner:  options.Runner,
 		maxCost: options.MaxCost,
 		base:    options.Base,
-		observe: options.Observe,
-		defs: []core.ToolDef{{
-			Name:              Name,
-			Description:       prompts.ToolRunReadQuery(),
-			InputSchema:       schema,
-			CallLimit:         &limit,
-			TimeoutMillis:     15_000,
-			MaxArgumentsBytes: 8 << 10,
-		}},
-	}, nil
+	}
+	registry := tools.NewRegistry()
+	err := tools.Register(registry, tools.Typed[Input, Outcome]{
+		Name:              Name,
+		Description:       prompts.ToolRunReadQuery(),
+		CallLimit:         CallLimit,
+		TimeoutMillis:     15_000,
+		MaxArgumentsBytes: 8 << 10,
+		Handler: func(ctx context.Context, _ string, input Input) (Outcome, error) {
+			return provider.run(ctx, input.SQL), nil
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("querytool: register: %w", err)
+	}
+	provider.Provider = tools.NewProvider(registry)
+	return provider, nil
 }
 
-func (p *Provider) Discover(context.Context, []string) ([]core.ToolDef, error) {
-	return p.defs, nil
-}
-
-func (p *Provider) Execute(ctx context.Context, name string, arguments json.RawMessage) (json.RawMessage, error) {
-	if name != Name {
-		return nil, fmt.Errorf("querytool: unknown tool %q", name)
-	}
-	var input Input
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, fmt.Errorf("querytool: decode arguments: %w", err)
-	}
-	outcome := p.run(ctx, input.SQL)
-	p.remember(outcome)
-	if p.observe != nil {
-		p.observe(outcome)
-	}
-	return json.Marshal(outcome)
-}
+var _ tools.ToolProvider = (*Provider)(nil)
 
 func (p *Provider) run(ctx context.Context, raw string) Outcome {
 	started := time.Now()
@@ -162,27 +145,4 @@ func (p *Provider) run(ctx context.Context, raw string) Outcome {
 	outcome.Truncated = result.Truncated
 	outcome.DurationMS = int(time.Since(started).Milliseconds())
 	return outcome
-}
-
-func (p *Provider) remember(outcome Outcome) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.attempts = append(p.attempts, outcome)
-}
-
-// Последний успешный запрос: на его результате модель строила ответ, и его
-// строки пользователь видит в карточке. Если успеха не было, возвращается
-// последний отказ с его слоем и причиной.
-func (p *Provider) Result() (Outcome, bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for index := len(p.attempts) - 1; index >= 0; index-- {
-		if p.attempts[index].Decision == "allowed" {
-			return p.attempts[index], true
-		}
-	}
-	if len(p.attempts) > 0 {
-		return p.attempts[len(p.attempts)-1], true
-	}
-	return Outcome{}, false
 }

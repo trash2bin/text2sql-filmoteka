@@ -270,7 +270,8 @@ func (s *Server) handleReply(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	reply := core.Reply{Text: payload.Text, Answers: payload.Answers, Declined: payload.Declined, Cancel: payload.Cancel}
-	if err := s.service.Reply(request.Context(), request.PathValue("id"), reply); err != nil {
+	sessionID := request.PathValue("id")
+	if err := s.service.Reply(request.Context(), dialogOf(request), sessionID, reply); err != nil {
 		s.logger.Warn("reply failed", "error", err)
 		writeError(writer, http.StatusConflict, "сессия не ждёт ответа")
 		return

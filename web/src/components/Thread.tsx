@@ -7,14 +7,13 @@ interface Props {
   pending: Interaction | null;
   replying: boolean;
   onReply: (payload: ReplyPayload) => void;
-  traceOpen?: boolean;
 }
 
 /**
- * Лента разговора: каждая реплика остаётся на месте, а вопрос модели ждёт ответа
- * только в последней. Прошлые прогоны открываются отдельно из журнала.
+ * Лента разговора: реплики идут в порядке поступления, вопрос модели ждёт ответа
+ * только в последней. Новые ходы добавляются вниз, как в переписке.
  */
-export function Thread({ turns, pending, replying, onReply, traceOpen }: Props) {
+export function Thread({ turns, pending, replying, onReply }: Props) {
   return (
     <>
       {turns.map((turn, index) => (
@@ -27,7 +26,6 @@ export function Thread({ turns, pending, replying, onReply, traceOpen }: Props) 
           interaction={index === turns.length - 1 ? pending : null}
           replying={replying}
           onReply={onReply}
-          traceOpen={traceOpen}
         />
       ))}
     </>

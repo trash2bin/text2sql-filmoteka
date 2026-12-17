@@ -24,6 +24,36 @@ export function decisionWord(decision: string | undefined): string {
   }
 }
 
+/** Причины провала вызова тула приходят кодом, подписи делает интерфейс. */
+export function failureWord(failure: string): string {
+  switch (failure) {
+    case "schema_violation":
+      return "аргументы не по схеме";
+    case "arguments_too_large":
+      return "аргументы слишком велики";
+    case "arguments_invalid_json":
+      return "аргументы не разобраны";
+    case "unknown_tool":
+      return "неизвестный инструмент";
+    case "call_limit":
+      return "исчерпан предел вызовов";
+    case "budget":
+      return "исчерпан бюджет прогона";
+    case "timeout":
+      return "истекло время вызова";
+    case "cancelled":
+      return "вызов отменён";
+    case "interrupted":
+      return "вызов прерван";
+    case "unavailable":
+      return "инструмент недоступен на финальном турне";
+    case "tool_error":
+      return "ошибка инструмента";
+    default:
+      return failure;
+  }
+}
+
 export function rowsWord(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;

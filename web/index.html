@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>safe-text2sql</title>
+    <script>
+      // тему ставим до первой отрисовки, иначе страница мигнёт чужим фоном
+      (function () {
+        var stored = localStorage.getItem("filmoteka.theme");
+        var light = stored
+          ? stored === "light"
+          : window.matchMedia("(prefers-color-scheme: light)").matches;
+        document.documentElement.dataset.theme = light ? "light" : "dark";
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

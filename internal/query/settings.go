@@ -15,7 +15,6 @@ type Settings struct {
 	MaxRows       int
 	NoPromptRules bool
 	MaxQueryCost  float64
-	Timeout       time.Duration
 	ReplyTimeout  time.Duration
 	ExtraTurns    int
 	Parallelism   int
@@ -29,7 +28,6 @@ func SettingsFrom(settings config.Config) Settings {
 		MaxRows:       settings.MaxRows,
 		NoPromptRules: !settings.PromptRules,
 		MaxQueryCost:  settings.MaxQueryCost,
-		Timeout:       settings.AskTimeout,
 		ReplyTimeout:  settings.ReplyTimeout,
 		ExtraTurns:    settings.ExtraTurns,
 		Parallelism:   settings.ToolParallel,

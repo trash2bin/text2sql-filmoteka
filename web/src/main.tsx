@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MockupApp } from "./mockup/MockupApp";
+import "./fonts.css";
+import "./theme.css";
 import "./styles.css";
 import "./site/site.css";
 

@@ -10,7 +10,7 @@ const LAYOUT_KEY = "filmoteka.layout";
 
 function readLayout(): Layout {
   const stored = window.localStorage.getItem(LAYOUT_KEY);
-  return stored === "list" ? "list" : "grid";
+  return stored === "grid" ? "grid" : "list";
 }
 
 export function CatalogPage() {
@@ -39,6 +39,10 @@ export function CatalogPage() {
     };
   }, [filters]);
 
+  const resetFilters = useCallback(() => {
+    setFilters({});
+  }, []);
+
   const changeLayout = useCallback((next: Layout) => {
     setLayout(next);
     window.localStorage.setItem(LAYOUT_KEY, next);
@@ -49,64 +53,18 @@ export function CatalogPage() {
     [page],
   );
 
+  const films = page?.films ?? [];
+
   return (
     <>
-      <div className="filters">
-        <select
-          aria-label="жанр"
-          value={filters.genre ?? ""}
-          onChange={(event) => setFilters((current) => ({ ...current, genre: event.target.value }))}
-        >
-          <option value="">жанр: все</option>
-          {facets.genres.map((genre) => (
-            <option key={genre} value={genre}>
-              {genre}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="страна"
-          value={filters.country ?? ""}
-          onChange={(event) => setFilters((current) => ({ ...current, country: event.target.value }))}
-        >
-          <option value="">страна: все</option>
-          {facets.countries.map((country) => (
-            <option key={country} value={country}>
-              {country}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="год"
-          value={filters.year === undefined ? "" : String(filters.year)}
-          onChange={(event) =>
-            setFilters((current) => ({
-              ...current,
-              year: event.target.value === "" ? undefined : Number(event.target.value),
-            }))
-          }
-        >
-          <option value="">год: все</option>
-          {facets.years.map((year) => (
-            <option key={year} value={year}>
-              {year}
-            </option>
-          ))}
-        </select>
-        <input
-          aria-label="поиск по названию"
-          placeholder="поиск по названию"
-          value={filters.q ?? ""}
-          onChange={(event) => setFilters((current) => ({ ...current, q: event.target.value }))}
-        />
-        <div className="layout-switch">
-          <button
-            type="button"
-            aria-pressed={layout === "grid"}
-            onClick={() => changeLayout("grid")}
-          >
-            сетка
-          </button>
+      <div className="catalog-top">
+        {films.length > 0 && (
+          <div className="hero">
+            <span className="hero-num">{films.length}</span>
+            <span className="hero-label">фильмов в выборке</span>
+          </div>
+        )}
+        <div className="seg layout-switch" role="group" aria-label="вид каталога">
           <button
             type="button"
             aria-pressed={layout === "list"}
@@ -114,33 +72,118 @@ export function CatalogPage() {
           >
             список
           </button>
+          <button
+            type="button"
+            aria-pressed={layout === "grid"}
+            onClick={() => changeLayout("grid")}
+          >
+            сетка
+          </button>
         </div>
+      </div>
+
+      <div className="filters">
+        <label className="field">
+          <span className="field-label">жанр</span>
+          <span className="field-select">
+            <select
+              aria-label="жанр"
+              value={filters.genre ?? ""}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, genre: event.target.value }))
+              }
+            >
+              <option value="">все</option>
+              {facets.genres.map((genre) => (
+                <option key={genre} value={genre}>
+                  {genre}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <label className="field">
+          <span className="field-label">страна</span>
+          <span className="field-select">
+            <select
+              aria-label="страна"
+              value={filters.country ?? ""}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, country: event.target.value }))
+              }
+            >
+              <option value="">все</option>
+              {facets.countries.map((country) => (
+                <option key={country} value={country}>
+                  {country}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <label className="field">
+          <span className="field-label">год</span>
+          <span className="field-select">
+            <select
+              aria-label="год"
+              value={filters.year === undefined ? "" : String(filters.year)}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  year: event.target.value === "" ? undefined : Number(event.target.value),
+                }))
+              }
+            >
+              <option value="">все</option>
+              {facets.years.map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <label className="field field-search">
+          <span className="field-label">поиск</span>
+          <input
+            type="text"
+            aria-label="поиск по названию"
+            placeholder="название"
+            value={filters.q ?? ""}
+            onChange={(event) => setFilters((current) => ({ ...current, q: event.target.value }))}
+          />
+        </label>
       </div>
 
       {error !== "" && <p className="error">каталог недоступен: {error}</p>}
       {error === "" && page === null && <p className="muted">загружаем каталог</p>}
-      {page !== null && page.films.length === 0 && <p className="muted">ничего не нашлось</p>}
 
-      {page !== null && layout === "grid" && (
+      {page !== null && films.length === 0 && (
+        <div className="empty">
+          <p className="empty-title">ничего не нашлось</p>
+          <p className="muted">попробуйте другой жанр, страну или год — или сбросьте фильтры</p>
+          <button type="button" onClick={resetFilters}>
+            сбросить
+          </button>
+        </div>
+      )}
+
+      {page !== null && films.length > 0 && layout === "grid" && (
         <div className="tiles">
-          {page.films.map((film) => (
+          {films.map((film) => (
             <a key={film.film_id} className="tile" {...linkProps(`/films/${film.film_id}`)}>
-              <span className="cover" aria-hidden="true">
-                {initials(film.title)}
-              </span>
+              <span className="tile-year">{film.release_year}</span>
               <span className="tile-title">{film.title}</span>
-              <span className="tile-meta">
-                {film.release_year} · {film.duration_min} мин · {film.age_rating}
-              </span>
               <span className="tile-tags">{film.genres}</span>
+              <span className="tile-meta">
+                {film.duration_min} мин · {film.age_rating}
+              </span>
             </a>
           ))}
         </div>
       )}
 
-      {page !== null && layout === "list" && <FilmTable films={page.films} />}
-
-      {page !== null && <p className="total">{page.films.length} фильмов</p>}
+      {page !== null && films.length > 0 && layout === "list" && <FilmTable films={films} />}
     </>
   );
 }
@@ -149,29 +192,21 @@ function FilmTable({ films }: { films: Film[] }) {
   return (
     <div className="rows">
       <div className="rows-head">
-        <span>название</span>
         <span>год</span>
-        <span>длительность</span>
-        <span>жанры</span>
+        <span>название</span>
+        <span className="cell-num">длительность</span>
         <span>возраст</span>
+        <span>жанры</span>
       </div>
       {films.map((film) => (
         <a key={film.film_id} className="rows-row" {...linkProps(`/films/${film.film_id}`)}>
-          <span>{film.title}</span>
-          <span>{film.release_year}</span>
-          <span>{film.duration_min} мин</span>
-          <span>{film.genres}</span>
-          <span>{film.age_rating}</span>
+          <span className="cell-year">{film.release_year}</span>
+          <span className="cell-title">{film.title}</span>
+          <span className="cell-num">{film.duration_min} мин</span>
+          <span className="cell-age">{film.age_rating}</span>
+          <span className="cell-genres">{film.genres}</span>
         </a>
       ))}
     </div>
   );
-}
-
-export function initials(title: string): string {
-  return title
-    .split(" ")
-    .slice(0, 2)
-    .map((word) => word.charAt(0).toUpperCase())
-    .join("");
 }

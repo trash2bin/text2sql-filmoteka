@@ -65,11 +65,8 @@ export function MockupApp() {
           </a>
         </nav>
         <div className="site-right">
-          <button type="button" className="ghost">
-            пользователь 1 ▾
-          </button>
           <button type="button" className="ghost" aria-pressed={panel} onClick={() => setPanel((open) => !open)}>
-            ⟡ ассистент
+            ассистент
           </button>
         </div>
       </header>
@@ -85,7 +82,7 @@ export function MockupApp() {
         <aside className="panel" hidden={!panel} aria-label="ассистент">
           <div className="panel-head">
             <h2>ассистент</h2>
-            <span className="pill">{admin ? "админ-режим" : "обычный"}</span>
+            <span className={admin ? "pill pill-admin" : "pill"}>{admin ? "админ-режим" : "обычный"}</span>
             <button type="button" className="ghost" onClick={() => setPanel(false)}>
               закрыть
             </button>
@@ -100,44 +97,50 @@ export function MockupApp() {
           </div>
         </aside>
       </div>
-
-      <button type="button" className="fab" hidden={panel} onClick={() => setPanel(true)}>
-        ⟡ спросить
-      </button>
     </div>
   );
-}
-
-function initials(title: string): string {
-  return title
-    .split(" ")
-    .slice(0, 2)
-    .map((word) => word.charAt(0).toUpperCase())
-    .join("");
 }
 
 function Filters() {
   return (
     <div className="filters">
-      <select defaultValue="">
-        <option value="">жанр: все</option>
-        {GENRES.map((genre) => (
-          <option key={genre}>{genre}</option>
-        ))}
-      </select>
-      <select defaultValue="">
-        <option value="">страна: все</option>
-        {COUNTRIES.map((country) => (
-          <option key={country}>{country}</option>
-        ))}
-      </select>
-      <select defaultValue="">
-        <option value="">год: все</option>
-        {YEARS.map((year) => (
-          <option key={year}>{year}</option>
-        ))}
-      </select>
-      <input placeholder="поиск по названию" />
+      <label className="field">
+        <span className="field-label">жанр</span>
+        <span className="field-select">
+          <select defaultValue="">
+            <option value="">все</option>
+            {GENRES.map((genre) => (
+              <option key={genre}>{genre}</option>
+            ))}
+          </select>
+        </span>
+      </label>
+      <label className="field">
+        <span className="field-label">страна</span>
+        <span className="field-select">
+          <select defaultValue="">
+            <option value="">все</option>
+            {COUNTRIES.map((country) => (
+              <option key={country}>{country}</option>
+            ))}
+          </select>
+        </span>
+      </label>
+      <label className="field">
+        <span className="field-label">год</span>
+        <span className="field-select">
+          <select defaultValue="">
+            <option value="">все</option>
+            {YEARS.map((year) => (
+              <option key={year}>{year}</option>
+            ))}
+          </select>
+        </span>
+      </label>
+      <label className="field field-search">
+        <span className="field-label">поиск</span>
+        <input type="text" placeholder="название" />
+      </label>
     </div>
   );
 }
@@ -145,22 +148,25 @@ function Filters() {
 function CatalogGrid({ onOpen }: { onOpen: (film: MockFilm) => void }) {
   return (
     <>
+      <div className="catalog-top">
+        <div className="hero">
+          <span className="hero-num">{FILMS.length}</span>
+          <span className="hero-label">фильмов в выборке</span>
+        </div>
+      </div>
       <Filters />
       <div className="tiles">
         {FILMS.map((film) => (
           <button key={film.id} type="button" className="tile" onClick={() => onOpen(film)}>
-            <span className="cover" aria-hidden="true">
-              {initials(film.title)}
-            </span>
+            <span className="tile-year">{film.year}</span>
             <span className="tile-title">{film.title}</span>
-            <span className="tile-meta">
-              {film.year} · {film.minutes} мин · {film.age}
-            </span>
             <span className="tile-tags">{film.genres.join(", ")}</span>
+            <span className="tile-meta">
+              {film.minutes} мин · {film.age}
+            </span>
           </button>
         ))}
       </div>
-      <p className="total">{FILMS.length} фильмов</p>
     </>
   );
 }
@@ -168,26 +174,31 @@ function CatalogGrid({ onOpen }: { onOpen: (film: MockFilm) => void }) {
 function CatalogList({ onOpen }: { onOpen: (film: MockFilm) => void }) {
   return (
     <>
+      <div className="catalog-top">
+        <div className="hero">
+          <span className="hero-num">{FILMS.length}</span>
+          <span className="hero-label">фильмов в выборке</span>
+        </div>
+      </div>
       <Filters />
       <div className="rows">
         <div className="rows-head">
-          <span>название</span>
           <span>год</span>
-          <span>длительность</span>
-          <span>жанры</span>
+          <span>название</span>
+          <span className="cell-num">длительность</span>
           <span>возраст</span>
+          <span>жанры</span>
         </div>
         {FILMS.map((film) => (
           <div key={film.id} className="rows-row" onClick={() => onOpen(film)}>
-            <span>{film.title}</span>
-            <span>{film.year}</span>
-            <span>{film.minutes} мин</span>
-            <span>{film.genres.join(", ")}</span>
-            <span>{film.age}</span>
+            <span className="cell-year">{film.year}</span>
+            <span className="cell-title">{film.title}</span>
+            <span className="cell-num">{film.minutes} мин</span>
+            <span className="cell-age">{film.age}</span>
+            <span className="cell-genres">{film.genres.join(", ")}</span>
           </div>
         ))}
       </div>
-      <p className="total">{FILMS.length} фильмов</p>
     </>
   );
 }
@@ -195,8 +206,8 @@ function CatalogList({ onOpen }: { onOpen: (film: MockFilm) => void }) {
 function FilmCard({ film, onBack }: { film: MockFilm; onBack: () => void }) {
   return (
     <>
-      <button type="button" className="ghost" onClick={onBack}>
-        ← каталог
+      <button type="button" className="back" aria-label="назад в каталог" onClick={onBack}>
+        ←
       </button>
       <div className="film-head">
         <h2>{film.title}</h2>
@@ -252,7 +263,7 @@ function FilmCard({ film, onBack }: { film: MockFilm; onBack: () => void }) {
 function Collections() {
   return (
     <>
-      <h2 style={{ marginBottom: 12, fontSize: 16 }}>коллекции</h2>
+      <h2 className="page-title">коллекции</h2>
       {COLLECTIONS.map((collection) => (
         <div key={collection.title} className="collection">
           <span>{collection.title}</span>
@@ -276,7 +287,7 @@ function Step({ step, admin }: { step: PanelStep; admin: boolean }) {
     }
     return (
       <div className="step">
-        <div className="step-label">⟡ рассуждение</div>
+        <div className="step-label">рассуждение</div>
         <div className="step-thinking">{step.text}</div>
       </div>
     );

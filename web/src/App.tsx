@@ -40,10 +40,6 @@ export default function App() {
           onClose={() => setPanelOpen(false)}
         />
       </div>
-
-      <button type="button" className="fab" hidden={panelOpen} onClick={() => setPanelOpen(true)}>
-        ⟡ спросить
-      </button>
     </div>
   );
 }

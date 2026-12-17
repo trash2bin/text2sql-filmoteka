@@ -2,14 +2,6 @@ export type Decision = "allowed" | "answered" | "refused";
 
 export type RefusalLayer = "" | "guard" | "llm" | "validator" | "database";
 
-export interface FilmsResponse {
-  columns: string[];
-  rows: unknown[][];
-  row_count: number;
-  truncated: boolean;
-  duration_ms: number;
-}
-
 /** Витрина: строки каталога, карточка фильма, коллекции и отзывы. */
 export interface Film {
   film_id: number;
@@ -166,6 +158,8 @@ export interface StreamEvent {
   tool_call_id?: string;
   tool_name?: string;
   interaction?: Interaction;
+  /** типизированная причина провала вызова тула: подпись делает интерфейс */
+  failure?: string;
   outcome?: Outcome;
   /** стоит только в первом кадре: сервер разрешил показывать рассуждение */
   admin?: boolean;
@@ -226,14 +220,6 @@ function errorMessage(body: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-export async function getFilms(): Promise<FilmsResponse> {
-  const mock = await mockModule();
-  if (mock) {
-    return mock.mockFilms();
-  }
-  return request<FilmsResponse>("/api/films");
-}
-
 export async function getCatalog(filters: CatalogFilters): Promise<CatalogPage> {
   const mock = await mockModule();
   if (mock) {
@@ -252,7 +238,15 @@ export async function getCatalog(filters: CatalogFilters): Promise<CatalogPage> 
   if (filters.q !== undefined && filters.q !== "") {
     query.set("q", filters.q);
   }
-  return request<CatalogPage>(`/api/catalog?${query.toString()}`);
+  const page = await request<CatalogPage>(`/api/catalog?${query.toString()}`);
+  return {
+    films: page.films ?? [],
+    facets: {
+      genres: page.facets?.genres ?? [],
+      countries: page.facets?.countries ?? [],
+      years: page.facets?.years ?? [],
+    },
+  };
 }
 
 export async function getFilm(filmId: number): Promise<FilmCard> {
@@ -260,7 +254,14 @@ export async function getFilm(filmId: number): Promise<FilmCard> {
   if (mock) {
     return mock.mockFilm(filmId);
   }
-  return request<FilmCard>(`/api/films/${encodeURIComponent(filmId)}`);
+  const card = await request<FilmCard>(`/api/films/${encodeURIComponent(filmId)}`);
+  return {
+    ...card,
+    directors: card.directors ?? [],
+    cast: card.cast ?? [],
+    reviews: card.reviews ?? [],
+    collections: card.collections ?? [],
+  };
 }
 
 export async function getCollections(): Promise<Collection[]> {
@@ -269,7 +270,7 @@ export async function getCollections(): Promise<Collection[]> {
     return mock.mockCollections();
   }
   const body = await request<{ collections: Collection[] }>("/api/collections");
-  return body.collections;
+  return body.collections ?? [];
 }
 
 export async function getReviews(filmId: number): Promise<Review[]> {
@@ -280,7 +281,7 @@ export async function getReviews(filmId: number): Promise<Review[]> {
   const body = await request<{ reviews: Review[] }>(
     `/api/reviews?film_id=${encodeURIComponent(filmId)}`,
   );
-  return body.reviews;
+  return body.reviews ?? [];
 }
 
 export async function getAudit(limit: number, dialog = ""): Promise<AuditEntry[]> {
@@ -292,7 +293,7 @@ export async function getAudit(limit: number, dialog = ""): Promise<AuditEntry[]
   if (dialog !== "") {
     query.set("dialog", dialog);
   }
-  return (await request<AuditResponse>(`/api/audit?${query.toString()}`)).entries;
+  return (await request<AuditResponse>(`/api/audit?${query.toString()}`)).entries ?? [];
 }
 
 /** Адрес текущего разговора: cookie HttpOnly, из скрипта её не прочитать. */

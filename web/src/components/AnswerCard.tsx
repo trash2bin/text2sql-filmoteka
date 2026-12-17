@@ -4,8 +4,7 @@ import { Badge } from "./Badge";
 import { InteractionCard } from "./InteractionCard";
 import { Markdown } from "./Markdown";
 import { RowsTable } from "./RowsTable";
-import { SqlBlock } from "./SqlBlock";
-import { TracePanel } from "./TracePanel";
+import { TracePanel, traceSteps } from "./TracePanel";
 
 interface Props {
   question: string;
@@ -15,10 +14,13 @@ interface Props {
   interaction: Interaction | null;
   onReply: (payload: ReplyPayload) => void;
   replying: boolean;
-  /** ход прогона раскрыт сразу: в панели он и есть то, за чем смотрят */
-  traceOpen?: boolean;
 }
 
+/**
+ * Один ход разговора: вопрос, итог и служебные подробности. Пока прогон идёт,
+ * шаги видны по мере поступления; после ответа они убираются под раскрытие,
+ * чтобы лента читалась сверху вниз как переписка.
+ */
 export function AnswerCard({
   question,
   events,
@@ -27,16 +29,15 @@ export function AnswerCard({
   interaction,
   onReply,
   replying,
-  traceOpen = false,
 }: Props) {
   const allowed = response?.decision === "allowed";
   const refused = response?.decision === "refused";
-  const className = response === null ? "card card-live" : refused ? "card card-refused" : "card";
+  const steps = traceSteps(events, response?.text ?? "").length;
 
   return (
     <div className="answer">
       <p className="answer-question">{question}</p>
-      <article className={className}>
+      <article className="card">
         <div className="card-top">
           {response !== null ? <Badge decision={response.decision} /> : <span className="tag">идёт</span>}
           {response !== null && response.refusal_layer !== "" && (
@@ -58,24 +59,28 @@ export function AnswerCard({
         )}
 
         {response !== null && allowed && (
-          <>
+          <details className="details">
+            <summary>
+              данные · {response.row_count} {rowsWord(response.row_count)}
+            </summary>
             <RowsTable columns={response.columns} rows={response.rows} />
-            <SqlBlock sql={response.sql} />
-          </>
+          </details>
         )}
 
         {response !== null && refused && (
-          <p className="reason">запрос отклонён, причина в журнале и в ходе прогона</p>
+          <p className="reason">запрос отклонён, подробности в журнале</p>
         )}
 
-        {response === null && events.length > 0 && <TracePanel events={events} />}
-
-        {response !== null && events.length > 0 && traceOpen && <TracePanel events={events} />}
-
-        {response !== null && events.length > 0 && !traceOpen && (
-          <details className="details">
-            <summary>ход прогона: {events.length}</summary>
+        {response === null && events.length > 0 && (
+          <div className="live">
             <TracePanel events={events} />
+          </div>
+        )}
+
+        {response !== null && steps > 0 && (
+          <details className="details">
+            <summary>ход прогона · {steps}</summary>
+            <TracePanel events={events} answerText={response.text} />
           </details>
         )}
 

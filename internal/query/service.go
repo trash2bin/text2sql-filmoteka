@@ -7,12 +7,12 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/trash2bin/agentygo/agent"
 	"github.com/trash2bin/agentygo/core"
 	"github.com/trash2bin/agentygo/llm"
+	kernelprompts "github.com/trash2bin/agentygo/prompts"
 	"github.com/trash2bin/agentygo/store"
 
 	"safe-text2sql/internal/audit"
@@ -21,15 +21,19 @@ import (
 	"safe-text2sql/internal/exec"
 	"safe-text2sql/internal/guard"
 	"safe-text2sql/internal/prompts"
-	"safe-text2sql/internal/querytool"
 	"safe-text2sql/internal/sqlguard"
 )
 
 const frontID = "web"
 
-// Dialogues адресует разговор: ядру нужна история, приложению — профиль диалога.
+// ответ вопросу, пока в диалоге идёт другой прогон: так ядро называет
+// занятость диалога, а приложение держит ту же формулировку в журнале.
+const busyReason = "dialog is busy"
+
+// Dialogues адресует разговор: ядру нужны история и последняя сессия, приложению — профиль диалога.
 type Dialogues interface {
 	store.ConversationStore
+	store.SessionIndex
 	Ensure(ctx context.Context, id, owner, profile string) (dialogue.Conversation, error)
 }
 
@@ -56,9 +60,8 @@ type Service struct {
 	options Options
 	prompt  string
 	logger  *slog.Logger
-
-	mu     sync.Mutex
-	active map[string]*agent.Service
+	// ядро одно на процесс: сессии запускаются и живут в нём, а тул приходит из вопроса
+	agent *agent.Service
 }
 
 func New(options Options) (*Service, error) {
@@ -78,14 +81,14 @@ func New(options Options) (*Service, error) {
 		return nil, errors.New("query: MaxRows must be positive")
 	case options.MaxQueryCost <= 0:
 		return nil, errors.New("query: MaxQueryCost must be positive")
-	case options.Timeout <= 0 || options.ReplyTimeout <= 0:
-		return nil, errors.New("query: timeouts must be positive")
+	case options.ReplyTimeout <= 0:
+		return nil, errors.New("query: reply timeout must be positive")
 	}
 	logger := options.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{
+	service := &Service{
 		options: options,
 		prompt: prompts.System(prompts.SystemData{
 			Schema:  options.Catalog.Schema,
@@ -93,8 +96,35 @@ func New(options Options) (*Service, error) {
 			NoRules: options.NoPromptRules,
 		}),
 		logger: logger,
-		active: make(map[string]*agent.Service),
-	}, nil
+	}
+	if options.Model == nil {
+		return service, nil
+	}
+	engine, err := agent.NewService(agent.Dependencies{
+		LLM:           options.Model,
+		Tools:         service.resumedTools,
+		Sessions:      options.Store,
+		Plans:         options.Plans,
+		SessionSink:   options.Sessions,
+		UsageSink:     options.Usage,
+		Conversations: options.Dialogs,
+		Index:         options.Dialogs,
+		Guard:         options.Input,
+		Logger:        logger,
+		Loop: agent.LoopConfig{
+			ExtraTurns:         options.ExtraTurns,
+			MaxToolParallelism: options.Parallelism,
+			WrapUpPrompt:       kernelprompts.WrapUp(),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := engine.RegisterFront(frontID); err != nil {
+		return nil, err
+	}
+	service.agent = engine
+	return service, nil
 }
 
 // Dialogue отдаёт разговор, в котором пойдёт вопрос: пустой адрес начинает новый,
@@ -152,71 +182,46 @@ func (s *Service) Ask(ctx context.Context, dialogID, question string, emit func(
 		return s.refuse(ctx, dialogID, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
 	}
 
-	// тул исполняется горутиной ядра, поэтому исход приходит каналом, а кадры пишет
-	// только цикл чтения событий: один писатель в поток и в ход прогона
-	observations := make(chan querytool.Outcome, querytool.CallLimit)
-	provider, err := querytool.New(querytool.Options{
-		Guard:   s.options.Guard,
-		Runner:  s.options.Runner,
-		MaxCost: s.options.MaxQueryCost,
-		Base:    s.options.Catalog.Base,
-		Observe: func(outcome querytool.Outcome) {
-			// строки в кадр не кладутся: они придут один раз в финальном ответе
-			trimmed := outcome
-			trimmed.Rows = nil
-			trimmed.Columns = nil
-			// кадр после возврата вопроса отбрасывается: читателя уже нет
-			select {
-			case observations <- trimmed:
-			default:
-			}
-		},
-	})
+	provider, err := s.newProvider()
 	if err != nil {
-		return Answer{}, err
-	}
-	service, err := s.assemble(provider)
-	if err != nil {
-		return Answer{}, err
-	}
-	if err := service.RegisterFront(frontID); err != nil {
 		return Answer{}, err
 	}
 
-	session, err := service.Start(ctx, agent.StartRequest{
+	session, err := s.agent.Start(ctx, agent.StartRequest{
 		FrontID:        frontID,
 		UserID:         dialogID,
 		ConversationID: dialogID,
 		Text:           question,
 		SystemPrompt:   s.prompt,
+		Tools:          provider,
 	})
 	if err != nil {
-		if errors.Is(err, guard.ErrRejected) {
+		switch {
+		case errors.Is(err, guard.ErrRejected):
 			return s.refuse(ctx, dialogID, question, audit.LayerGuard, reasonOf(err), trace.Bytes(), started)
+		case errors.Is(err, agent.ErrActiveSession):
+			return s.refuse(ctx, dialogID, question, audit.LayerGuard, busyReason, trace.Bytes(), started)
 		}
 		s.logger.Warn("session did not start", "error", err)
 		return s.refuse(ctx, dialogID, question, audit.LayerModel, "model did not answer", trace.Bytes(), started)
 	}
 	sessionID = session.ID
 	send(Event{Kind: "session", Admin: s.options.Admin})
-	s.hold(session.ID, service)
-	status, failure, text := s.drain(ctx, service, session, observations, send)
-	s.release(session.ID)
+	final := s.drain(ctx, dialogID, session, send)
 
-	outcome, ok := provider.Result()
-	if !ok && text != "" && status == core.StatusSucceeded {
-		return s.answerText(ctx, dialogID, question, text, trace.Bytes(), started)
+	outcome, ok := lastOutcome(final.attempts)
+	if !ok && final.text != "" && final.result.Status == core.StatusSucceeded {
+		return s.answerText(ctx, dialogID, question, final.text, trace.Bytes(), started)
 	}
 	if !ok {
-		layer := audit.LayerModel
-		reason := "model produced no query"
-		if failure != "" {
-			reason = failure
+		reason := final.failure
+		if reason == "" {
+			reason = stoppedText(final.result)
 		}
-		if status == core.StatusCancelled && failure == "" {
-			reason = "session cancelled"
+		if reason == "" {
+			reason = "model produced no query"
 		}
-		return s.refuse(ctx, dialogID, question, layer, reason, trace.Bytes(), started)
+		return s.refuse(ctx, dialogID, question, audit.LayerModel, reason, trace.Bytes(), started)
 	}
 	if outcome.Decision != "allowed" {
 		return s.refuse(ctx, dialogID, question, outcome.Layer, outcome.Reason, trace.Bytes(), started)
@@ -226,7 +231,7 @@ func (s *Service) Ask(ctx context.Context, dialogID, question string, emit func(
 		SessionID:  session.ID,
 		DialogID:   dialogID,
 		Decision:   audit.DecisionAllowed,
-		Text:       text,
+		Text:       final.text,
 		SQL:        outcome.SQL,
 		RawSQL:     outcome.RawSQL,
 		Columns:    outcome.Columns,

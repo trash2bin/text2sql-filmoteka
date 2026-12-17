@@ -34,8 +34,8 @@ export function FilmPage({ filmId }: Props) {
 
   return (
     <>
-      <a className="ghost back" {...linkProps("/")}>
-        ← каталог
+      <a className="back" aria-label="назад в каталог" {...linkProps("/")}>
+        ←
       </a>
 
       {error !== "" && <p className="error">карточка недоступна: {error}</p>}

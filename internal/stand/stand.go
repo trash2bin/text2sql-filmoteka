@@ -28,6 +28,7 @@ import (
 type Env struct {
 	Service *query.Service
 	Server  *api.Server
+	Dialogs *dialogue.Store
 }
 
 // poolConfig держит одно соединение: у ролей стенда предел соединений, и тест не
@@ -148,5 +149,5 @@ func New(t *testing.T, settings config.Config, model llm.Client, ready bool) Env
 	if err != nil {
 		t.Fatalf("api: %v", err)
 	}
-	return Env{Service: service, Server: server}
+	return Env{Service: service, Server: server, Dialogs: dialogs}
 }

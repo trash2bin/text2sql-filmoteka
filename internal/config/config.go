@@ -30,7 +30,6 @@ type Config struct {
 	PromptRules    bool
 	AdminMode      bool
 	QuestionMax    int
-	AskTimeout     time.Duration
 	ReplyTimeout   time.Duration
 	ModelsConfig   string
 	PlanConfig     string
@@ -74,7 +73,6 @@ func Load() (Config, error) {
 		PromptRules:         values.on("PROMPT_RULES", true),
 		AdminMode:           values.on("ADMIN_MODE", false),
 		QuestionMax:         values.integer("QUESTION_MAX_RUNES", 500),
-		AskTimeout:          values.millis("ASK_TIMEOUT_MS", 60000),
 		ReplyTimeout:        values.millis("REPLY_TIMEOUT_MS", 600000),
 		ModelsConfig:        env("MODELS_CONFIG", "configs/models.json"),
 		PlanConfig:          env("PLAN_CONFIG", "configs/plan.json"),
@@ -113,9 +111,6 @@ func Load() (Config, error) {
 	}
 	if config.QuestionMax < 1 {
 		return Config{}, errors.New("config: QUESTION_MAX_RUNES must be positive")
-	}
-	if config.AskTimeout <= 0 {
-		return Config{}, errors.New("config: ASK_TIMEOUT_MS must be positive")
 	}
 	if config.LockTimeout <= 0 {
 		return Config{}, errors.New("config: LOCK_TIMEOUT_MS must be positive")

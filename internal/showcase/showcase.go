@@ -110,7 +110,11 @@ func (r *Reader) Catalog(ctx context.Context, filters Filters) (Catalog, error) 
 		return Catalog{}, err
 	}
 
-	page := Catalog{Facets: Facets{Genres: genres, Countries: countries, Years: years}}
+	// пустая выборка отдаётся списком: null в JSON ломает интерфейс на length
+	page := Catalog{
+		Films:  make([]Film, 0, len(films.Rows)),
+		Facets: Facets{Genres: genres, Countries: countries, Years: years},
+	}
 	for _, row := range films.Rows {
 		page.Films = append(page.Films, Film{
 			ID:        integer(row, 0),
@@ -154,6 +158,7 @@ func (r *Reader) Film(ctx context.Context, filmID int) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
+	card.Directors = make([]string, 0, len(directors.Rows))
 	for _, person := range directors.Rows {
 		card.Directors = append(card.Directors, personName(person))
 	}
@@ -162,6 +167,7 @@ func (r *Reader) Film(ctx context.Context, filmID int) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
+	card.Cast = make([]Person, 0, len(cast.Rows))
 	for _, person := range cast.Rows {
 		card.Cast = append(card.Cast, Person{Name: personName(person), Role: text(person, 3)})
 	}
