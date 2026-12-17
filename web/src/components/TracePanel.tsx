@@ -1,5 +1,5 @@
 import type { Outcome, StreamEvent } from "../api";
-import { decisionWord, failureWord, rowsWord } from "../format";
+import { budgetText, decisionWord, failureWord, rowsWord, warningWord } from "../format";
 import { Markdown } from "./Markdown";
 
 interface Props {
@@ -120,16 +120,36 @@ export function traceSteps(events: StreamEvent[], answerText = ""): Step[] {
           break;
         }
         flushText();
-        steps.push({ kind: "note", text: `вызов инструмента отклонён: ${failureWord(event.failure)}` });
+        const failure = `вызов инструмента отклонён: ${failureWord(event.failure)}`;
+        const pending = steps.findIndex(
+          (candidate) =>
+            candidate.kind === "tool" &&
+            candidate.decision === undefined &&
+            (event.tool_call_id ?? "") !== "" &&
+            candidate.callId === event.tool_call_id,
+        );
+        if (pending >= 0) {
+          steps[pending] = { kind: "note", callId: event.tool_call_id, text: failure };
+          break;
+        }
+        steps.push({ kind: "note", text: failure });
         break;
       }
       case "warning":
         flushText();
-        steps.push({ kind: "note", text: "предупреждение прогона" });
+        steps.push({ kind: "note", text: `предупреждение: ${warningWord(event.warning_code)}` });
         break;
       case "budget":
         flushText();
-        steps.push({ kind: "note", text: "исчерпан бюджет прогона" });
+        steps.push({ kind: "note", text: budgetText(event.budget) });
+        break;
+      case "failed":
+        flushText();
+        steps.push({ kind: "note", text: "прогон завершился ошибкой" });
+        break;
+      case "cancelled":
+        flushText();
+        steps.push({ kind: "note", text: "прогон отменён" });
         break;
       case "status":
         flushText();

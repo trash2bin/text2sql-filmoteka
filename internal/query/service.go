@@ -26,6 +26,19 @@ import (
 
 const frontID = "web"
 
+// replyGuard пропускает пустой текст ответа: отказ пользователя приходит без текста,
+// а пустой вопрос приложение отклоняет до старта сессии.
+type replyGuard struct {
+	inner agent.InputGuard
+}
+
+func (g replyGuard) Validate(text string) error {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	return g.inner.Validate(text)
+}
+
 // ответ вопросу, пока в диалоге идёт другой прогон: так ядро называет
 // занятость диалога, а приложение держит ту же формулировку в журнале.
 const busyReason = "dialog is busy"
@@ -109,7 +122,7 @@ func New(options Options) (*Service, error) {
 		UsageSink:     options.Usage,
 		Conversations: options.Dialogs,
 		Index:         options.Dialogs,
-		Guard:         options.Input,
+		Guard:         replyGuard{inner: options.Input},
 		Logger:        logger,
 		Loop: agent.LoopConfig{
 			ExtraTurns:         options.ExtraTurns,

@@ -1,4 +1,5 @@
 import { ApiError } from "./api";
+import type { BudgetEvent } from "./api";
 
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -51,6 +52,45 @@ export function failureWord(failure: string): string {
       return "ошибка инструмента";
     default:
       return failure;
+  }
+}
+
+/** Коды предупреждений и ресурсы бюджета приходят структурно, подписи делает интерфейс. */
+export function warningWord(code: string | undefined): string {
+  switch (code) {
+    case "reply_not_waiting":
+      return "сессия не ждёт ответа";
+    case undefined:
+    case "":
+      return "предупреждение прогона";
+    default:
+      return code;
+  }
+}
+
+export function budgetText(budget: BudgetEvent | undefined): string {
+  if (budget === undefined) {
+    return "исчерпан бюджет прогона";
+  }
+  const resource = budgetWord(budget.resource);
+  if (budget.limit !== undefined && budget.used !== undefined) {
+    return `бюджет: ${resource} ${budget.used}/${budget.limit}`;
+  }
+  return `бюджет: ${resource}`;
+}
+
+function budgetWord(resource: string): string {
+  switch (resource) {
+    case "turns":
+      return "турны";
+    case "tool_calls":
+      return "вызовы тулов";
+    case "cost":
+      return "стоимость";
+    case "duration":
+      return "время";
+    default:
+      return resource;
   }
 }
 

@@ -42,7 +42,8 @@ export function useConversation() {
     void getDialog()
       .then((id) => {
         if (alive) {
-          setDialogId(id === "" ? null : id);
+          // вопрос мог начать разговор раньше ответа на чтение адреса
+          setDialogId((current) => current ?? (id === "" ? null : id));
         }
       })
       .catch(() => undefined);
@@ -108,13 +109,16 @@ export function useConversation() {
             sessionId: event.session_id ?? current.sessionId,
           }));
         });
-        patch(stream, (current) => ({ ...current, response, auditId: response.audit_id }));
+        if (activeStream.current !== stream) {
+          return;
+        }
+        patch(stream, (current) => ({ ...current, response, auditId: response.audit_id, live: false }));
         // профиль мог смениться на сервере: тогда пришёл адрес нового разговора
         setDialogId(response.dialog_id === "" ? null : response.dialog_id);
         void refreshHistory();
       } catch (error: unknown) {
         const message = errorText(error);
-        patch(stream, (current) => ({ ...current, error: message }));
+        patch(stream, (current) => ({ ...current, error: message, live: false }));
       } finally {
         setAsking(false);
       }
@@ -141,6 +145,7 @@ export function useConversation() {
   );
 
   const handleNewDialog = useCallback(async () => {
+    activeStream.current = NO_STREAM;
     try {
       const id = await newDialog();
       setDialogId(id === "" ? null : id);
@@ -231,7 +236,13 @@ function pendingInteraction(events: StreamEvent[]): Interaction | null {
             next.kind === "tool_started" ||
             next.kind === "tool_args_delta" ||
             next.kind === "tool_finished" ||
-            next.kind === "text",
+            next.kind === "text" ||
+            next.kind === "status" ||
+            next.kind === "completed" ||
+            next.kind === "failed" ||
+            next.kind === "cancelled" ||
+            next.kind === "superseded" ||
+            next.kind === "expired",
         );
       return answered ? null : event.interaction;
     }

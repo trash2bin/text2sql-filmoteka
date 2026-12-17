@@ -127,12 +127,20 @@ export interface ChoiceQuestion {
   required?: boolean;
 }
 
-/** Вид вопроса выводится из списка: ядро присылает два отдельных списка. */
+/** Вид запроса и непрозрачная нагрузка тула; у опросника вопросы идут двумя списками. */
 export interface Interaction {
   id?: string;
+  kind?: string;
   title?: string;
+  payload?: unknown;
   free_text?: FreeTextQuestion[];
   choices?: ChoiceQuestion[];
+}
+
+export interface BudgetEvent {
+  resource: string;
+  limit?: number;
+  used?: number;
 }
 
 export type StreamKind =
@@ -148,6 +156,11 @@ export type StreamKind =
   | "warning"
   | "budget"
   | "final_text"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "superseded"
+  | "expired"
   | "answer"
   | "error";
 
@@ -160,6 +173,8 @@ export interface StreamEvent {
   interaction?: Interaction;
   /** типизированная причина провала вызова тула: подпись делает интерфейс */
   failure?: string;
+  budget?: BudgetEvent;
+  warning_code?: string;
   outcome?: Outcome;
   /** стоит только в первом кадре: сервер разрешил показывать рассуждение */
   admin?: boolean;
@@ -170,6 +185,7 @@ export interface StreamEvent {
 export interface ReplyPayload {
   text?: string;
   answers?: { question_id: string; values?: string[]; text?: string }[];
+  payload?: unknown;
   declined?: boolean;
   cancel?: boolean;
 }

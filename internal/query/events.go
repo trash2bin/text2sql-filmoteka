@@ -27,6 +27,10 @@ type Event struct {
 	Interaction *core.Interaction `json:"interaction,omitempty"`
 	// Failure типизированная причина провала вызова тула: подпись делает интерфейс.
 	Failure string `json:"failure,omitempty"`
+	// Budget исчерпанный ресурс сессии рядом с текстом кадра.
+	Budget *core.BudgetEvent `json:"budget,omitempty"`
+	// WarningCode типизированная причина предупреждения.
+	WarningCode string `json:"warning_code,omitempty"`
 	// Admin стоит только в первом кадре: по нему интерфейс решает, рисовать ли
 	// рассуждение, и второго запроса про глубину разбора не делает.
 	Admin   bool               `json:"admin,omitempty"`
@@ -43,6 +47,8 @@ func eventFrom(event core.Event) Event {
 		ToolName:    event.ToolName,
 		Interaction: event.Interaction,
 		Failure:     string(event.Failure),
+		Budget:      event.Budget,
+		WarningCode: string(event.WarningCode),
 	}
 }
 

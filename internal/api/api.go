@@ -16,6 +16,7 @@ import (
 
 	"safe-text2sql/internal/audit"
 	"safe-text2sql/internal/exec"
+	"safe-text2sql/internal/guard"
 	"safe-text2sql/internal/query"
 	"safe-text2sql/internal/showcase"
 )
@@ -251,10 +252,11 @@ func setDialogCookie(writer http.ResponseWriter, dialogID string) {
 }
 
 type replyRequest struct {
-	Text     string        `json:"text"`
-	Answers  []core.Answer `json:"answers"`
-	Declined bool          `json:"declined"`
-	Cancel   bool          `json:"cancel"`
+	Text     string          `json:"text"`
+	Answers  []core.Answer   `json:"answers"`
+	Payload  json.RawMessage `json:"payload"`
+	Declined bool            `json:"declined"`
+	Cancel   bool            `json:"cancel"`
 }
 
 // Отвечает на вопрос модели: прогон продолжается в открытом потоке.
@@ -269,10 +271,24 @@ func (s *Server) handleReply(writer http.ResponseWriter, request *http.Request) 
 		writeError(writer, http.StatusBadRequest, "ожидается JSON с ответом")
 		return
 	}
-	reply := core.Reply{Text: payload.Text, Answers: payload.Answers, Declined: payload.Declined, Cancel: payload.Cancel}
+	reply := core.Reply{
+		Text:     payload.Text,
+		Answers:  payload.Answers,
+		Payload:  payload.Payload,
+		Declined: payload.Declined,
+		Cancel:   payload.Cancel,
+	}
 	sessionID := request.PathValue("id")
 	if err := s.service.Reply(request.Context(), dialogOf(request), sessionID, reply); err != nil {
 		s.logger.Warn("reply failed", "error", err)
+		if errors.Is(err, core.ErrInvalidReply) {
+			writeError(writer, http.StatusBadRequest, "ответ не подходит к вопросу")
+			return
+		}
+		if errors.Is(err, guard.ErrRejected) {
+			writeError(writer, http.StatusBadRequest, "ответ отклонён проверкой ввода")
+			return
+		}
 		writeError(writer, http.StatusConflict, "сессия не ждёт ответа")
 		return
 	}

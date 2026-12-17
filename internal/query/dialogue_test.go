@@ -206,7 +206,7 @@ func TestNewQuestionClosesStoredPause(t *testing.T) {
 		UserID:         dialogID,
 		ConversationID: dialogID,
 		Status:         core.StatusWaiting,
-		Budget:         core.Budget{Model: "scripted", MaxTurns: 4},
+		Budget:         core.Budget{Model: "scripted", Pool: "paid", MaxTurns: 4},
 		Turns:          1,
 		PendingInput:   interaction,
 		PendingCallID:  interaction.ID,

@@ -20,7 +20,6 @@
   "providers": {
     "polza": {
       "name": "polza",
-      "pool": "paid",
       "retries": 2,
       "timeout_ms": 60000,
       "error_patterns": [
@@ -28,5 +27,8 @@
         {"pattern": "401|unauthorized|invalid api key", "wait": "1m"}
       ]
     }
+  },
+  "pools": {
+    "paid": ["polza"]
   }
 }

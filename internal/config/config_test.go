@@ -1,8 +1,13 @@
 package config_test
 
 import (
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/trash2bin/agentygo/llm"
+	"github.com/trash2bin/agentygo/store"
 
 	"safe-text2sql/internal/config"
 )
@@ -193,4 +198,50 @@ func TestAgentRole(t *testing.T) {
 			t.Fatalf("ошибка не называет настройку: %v", err)
 		}
 	})
+}
+
+// Реестр моделей и план читает ядро: устаревший или несогласованный файл роняет
+// старт до первого вопроса, а не отказом слоя llm на живом прогоне.
+func TestDefaultModelConfigIsValid(t *testing.T) {
+	t.Setenv("MODELS_CONFIG", "")
+	t.Setenv("PLAN_CONFIG", "")
+	t.Setenv("LLM_PROVIDER", "")
+	settings, err := config.Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	root := filepath.Join("..", "..")
+	models := settings.ModelsConfig
+	if !filepath.IsAbs(models) {
+		models = filepath.Join(root, models)
+	}
+	registry, err := llm.LoadRegistry(models)
+	if err != nil {
+		t.Fatalf("registry: %v", err)
+	}
+	plan := settings.PlanConfig
+	if !filepath.IsAbs(plan) {
+		plan = filepath.Join(root, plan)
+	}
+	budget, err := store.LoadDefaultBudget(plan)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	model, ok := registry.Models[budget.Model]
+	if !ok {
+		t.Fatalf("модель плана %q не объявлена в реестре", budget.Model)
+	}
+	if model.Provider != settings.LLM.Provider {
+		t.Fatalf("модель плана у провайдера %q, а LLM_PROVIDER %q", model.Provider, settings.LLM.Provider)
+	}
+	chain, ok := registry.Pools[budget.Pool]
+	if !ok || len(chain) == 0 {
+		t.Fatalf("пул плана %q не объявлен в реестре", budget.Pool)
+	}
+	if !slices.Contains(chain, model.Provider) {
+		t.Fatalf("провайдер модели %q вне цепочки пула %q: %v", model.Provider, budget.Pool, chain)
+	}
+	if _, ok := registry.Providers[settings.LLM.Provider]; !ok {
+		t.Fatalf("провайдер %q не объявлен в реестре", settings.LLM.Provider)
+	}
 }

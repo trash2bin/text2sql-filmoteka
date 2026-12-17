@@ -52,7 +52,7 @@ func state(id, conversationID string, commitSeq int64) core.SessionState {
 		UserID:         conversationID,
 		ConversationID: conversationID,
 		Status:         core.StatusSucceeded,
-		Budget:         core.Budget{Model: "scripted", MaxTurns: 4},
+		Budget:         core.Budget{Model: "scripted", Pool: "paid", MaxTurns: 4},
 		Turns:          1,
 		CommitSeq:      commitSeq,
 	}
