@@ -236,14 +236,14 @@ func TestRowsFollowTheProfile(t *testing.T) {
 
 	t.Run("публичный профиль видит публичные коллекции", func(t *testing.T) {
 		answer := ask(t, config.ProfileCatalog, "SELECT collection_id FROM api.collections")
-		if answer.Decision != "allowed" || answer.RowCount != 4 {
+		if answer.Decision != "allowed" || answer.RowCount != 5 {
 			t.Fatalf("decision %q, строк %d", answer.Decision, answer.RowCount)
 		}
 	})
 
 	t.Run("полный профиль видит все коллекции", func(t *testing.T) {
 		answer := ask(t, config.ProfileFull, "SELECT collection_id FROM api.collections")
-		if answer.Decision != "allowed" || answer.RowCount != 6 {
+		if answer.Decision != "allowed" || answer.RowCount != 8 {
 			t.Fatalf("decision %q, строк %d", answer.Decision, answer.RowCount)
 		}
 	})

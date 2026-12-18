@@ -20,7 +20,7 @@ export function AssistantPanel({ conversation, open, onClose }: Props) {
   const { view, turns, asking, replying, pending } = conversation;
   const admin = view?.events.some((event) => event.kind === "session" && event.admin === true) ?? false;
   const input = useRef<HTMLInputElement | null>(null);
-  const thread = useStickyThread(turns, pending);
+  const thread = useStickyThread(turns, pending, open);
 
   // панель открылась — курсор в поле вопроса; Esc закрывает её, как обычный диалог
   useEffect(() => {

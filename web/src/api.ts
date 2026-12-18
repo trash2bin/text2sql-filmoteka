@@ -12,6 +12,7 @@ export interface Film {
   genres: string;
   countries: string;
   description?: string;
+  rating?: number;
 }
 
 export interface Facets {
@@ -50,6 +51,14 @@ export interface Collection {
   title: string;
   is_public: boolean;
   films: string;
+}
+
+export interface WatchItem {
+  user: string;
+  film_id: number;
+  title: string;
+  status: string;
+  added_at: string;
 }
 
 export interface FilmCard {
@@ -289,15 +298,13 @@ export async function getCollections(): Promise<Collection[]> {
   return body.collections ?? [];
 }
 
-export async function getReviews(filmId: number): Promise<Review[]> {
+export async function getWatchlist(): Promise<WatchItem[]> {
   const mock = await mockModule();
   if (mock) {
-    return mock.mockReviews(filmId);
+    return mock.mockWatchlist();
   }
-  const body = await request<{ reviews: Review[] }>(
-    `/api/reviews?film_id=${encodeURIComponent(filmId)}`,
-  );
-  return body.reviews ?? [];
+  const body = await request<{ watchlist: WatchItem[] }>("/api/watchlist");
+  return body.watchlist ?? [];
 }
 
 export async function getAudit(limit: number, dialog = ""): Promise<AuditEntry[]> {
@@ -395,6 +402,7 @@ async function readStream(
 export async function reply(sessionId: string, payload: ReplyPayload): Promise<void> {
   const mock = await mockModule();
   if (mock) {
+    await mock.mockReply(sessionId, payload);
     return;
   }
   const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/reply`, {

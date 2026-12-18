@@ -454,6 +454,21 @@ td.cell-null {
   gap: 12px;
 }
 
+.payload {
+  margin: 12px 0 16px;
+  padding: 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-tech);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font: 400 var(--fs-caption) / 1.5 var(--mono);
+}
+
+.live {
+  margin-top: 12px;
+}
+
 /* служебный ход прогона */
 
 .trace {

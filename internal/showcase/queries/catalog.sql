@@ -10,7 +10,10 @@ SELECT f.film_id,
        coalesce((SELECT string_agg(c.name, ', ' ORDER BY c.name)
                  FROM api.film_countries fc
                  JOIN api.countries c ON c.country_id = fc.country_id
-                 WHERE fc.film_id = f.film_id), '') AS countries
+                 WHERE fc.film_id = f.film_id), '') AS countries,
+       coalesce((SELECT round(avg(r.score)::numeric, 1)::float8
+                 FROM api.reviews r
+                 WHERE r.film_id = f.film_id), 0) AS rating
 FROM api.films f
 WHERE ($1::text = '' OR EXISTS (SELECT 1
                                 FROM api.film_genres fg

@@ -60,8 +60,8 @@ func TestCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("catalog: %v", err)
 	}
-	if len(page.Films) != 12 {
-		t.Fatalf("films = %d, want 12", len(page.Films))
+	if len(page.Films) != 36 {
+		t.Fatalf("films = %d, want 36", len(page.Films))
 	}
 	if len(page.Facets.Genres) == 0 || len(page.Facets.Countries) == 0 || len(page.Facets.Years) == 0 {
 		t.Fatalf("фасеты пусты: %+v", page.Facets)
@@ -82,7 +82,7 @@ func TestCatalogFilters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("catalog by genre: %v", err)
 	}
-	if len(byGenre.Films) == 0 || len(byGenre.Films) == 12 {
+	if len(byGenre.Films) == 0 || len(byGenre.Films) == len(all(t, reader).Films) {
 		t.Fatalf("фильтр по жанру не сузил выборку: %d", len(byGenre.Films))
 	}
 	if len(byGenre.Facets.Genres) != len(all(t, reader).Facets.Genres) {
@@ -148,8 +148,8 @@ func TestCollectionsFollowTheProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collections: %v", err)
 	}
-	if len(visible) != 4 {
-		t.Fatalf("публичных коллекций %d, want 4", len(visible))
+	if len(visible) != 5 {
+		t.Fatalf("публичных коллекций %d, want 5", len(visible))
 	}
 	for _, collection := range visible {
 		if !collection.Public {

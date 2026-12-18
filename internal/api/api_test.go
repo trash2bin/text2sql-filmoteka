@@ -50,8 +50,8 @@ func TestCatalogHandler(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &page); err != nil {
 		t.Fatalf("разбор ответа: %v", err)
 	}
-	if len(page.Films) != 12 {
-		t.Fatalf("фильмов %d, want 12", len(page.Films))
+	if len(page.Films) != 36 {
+		t.Fatalf("фильмов %d, want 36", len(page.Films))
 	}
 	if len(page.Facets.Genres) == 0 || len(page.Facets.Countries) == 0 || len(page.Facets.Years) == 0 {
 		t.Fatalf("фасеты пусты: %+v", page.Facets)

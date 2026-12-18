@@ -9,6 +9,7 @@ export interface MockFilm {
   genres: string[];
   countries: string[];
   description?: string;
+  rating: number;
 }
 
 export const FILMS: MockFilm[] = [
@@ -20,8 +21,8 @@ export const FILMS: MockFilm[] = [
     age: "12+",
     genres: ["Боевик", "Триллер", "Фантастика"],
     countries: ["Великобритания", "США"],
-    description:
-      "Вор, крадущий секреты через технологию совместных сновидений, получает задание внедрить идею в сознание жертвы",
+    rating: 9.0,
+    description: "Вор, крадущий секреты через технологию совместных сновидений, получает задание внедрить идею в сознание жертвы",
   },
   {
     id: 2,
@@ -31,6 +32,7 @@ export const FILMS: MockFilm[] = [
     age: "12+",
     genres: ["Драма", "Фантастика"],
     countries: ["Великобритания", "США"],
+    rating: 10.0,
   },
   {
     id: 3,
@@ -40,6 +42,7 @@ export const FILMS: MockFilm[] = [
     age: "16+",
     genres: ["Боевик", "Драма", "Триллер"],
     countries: ["Великобритания", "США"],
+    rating: 10.0,
   },
   {
     id: 4,
@@ -49,6 +52,7 @@ export const FILMS: MockFilm[] = [
     age: "16+",
     genres: ["Боевик", "Триллер", "Фантастика"],
     countries: ["Великобритания", "США"],
+    rating: 6.0,
   },
   {
     id: 5,
@@ -58,6 +62,7 @@ export const FILMS: MockFilm[] = [
     age: "18+",
     genres: ["Драма", "Триллер"],
     countries: ["США"],
+    rating: 9.0,
   },
   {
     id: 6,
@@ -67,6 +72,7 @@ export const FILMS: MockFilm[] = [
     age: "18+",
     genres: ["Боевик", "Драма"],
     countries: ["Германия", "США"],
+    rating: 8.0,
   },
   {
     id: 7,
@@ -76,6 +82,7 @@ export const FILMS: MockFilm[] = [
     age: "18+",
     genres: ["Боевик", "Драма"],
     countries: ["США"],
+    rating: 8.0,
   },
   {
     id: 8,
@@ -85,6 +92,7 @@ export const FILMS: MockFilm[] = [
     age: "12+",
     genres: ["Драма", "Фантастика"],
     countries: ["Россия"],
+    rating: 8.0,
   },
   {
     id: 9,
@@ -94,6 +102,7 @@ export const FILMS: MockFilm[] = [
     age: "16+",
     genres: ["Драма"],
     countries: ["США"],
+    rating: 9.0,
   },
   {
     id: 10,
@@ -103,6 +112,7 @@ export const FILMS: MockFilm[] = [
     age: "12+",
     genres: ["Драма", "Мелодрама"],
     countries: ["Канада", "США"],
+    rating: 7.0,
   },
   {
     id: 11,
@@ -112,6 +122,7 @@ export const FILMS: MockFilm[] = [
     age: "16+",
     genres: ["Драма"],
     countries: ["США"],
+    rating: 9.0,
   },
   {
     id: 12,
@@ -121,20 +132,270 @@ export const FILMS: MockFilm[] = [
     age: "16+",
     genres: ["Драма"],
     countries: ["США"],
+    rating: 10.0,
+  },
+  {
+    id: 13,
+    title: "Бесконечный горизонт",
+    year: 1993,
+    minutes: 117,
+    age: "18+",
+    genres: ["Боевик", "Комедия", "Фантастика"],
+    countries: ["США"],
+    rating: 8.0,
+  },
+  {
+    id: 14,
+    title: "Последний лес",
+    year: 2005,
+    minutes: 111,
+    age: "18+",
+    genres: ["Мелодрама"],
+    countries: ["Великобритания", "США"],
+    rating: 5.0,
+  },
+  {
+    id: 15,
+    title: "Чужой дом",
+    year: 1989,
+    minutes: 102,
+    age: "16+",
+    genres: ["Мелодрама"],
+    countries: ["Россия"],
+    rating: 0.0,
+  },
+  {
+    id: 16,
+    title: "Тонкий полёт",
+    year: 1979,
+    minutes: 135,
+    age: "6+",
+    genres: ["Мелодрама", "Триллер", "Ужасы"],
+    countries: ["Великобритания"],
+    rating: 6.0,
+  },
+  {
+    id: 17,
+    title: "Медленный маяк",
+    year: 2013,
+    minutes: 141,
+    age: "0+",
+    genres: ["Боевик", "Фантастика"],
+    countries: ["США", "Франция"],
+    rating: 10.0,
+  },
+  {
+    id: 18,
+    title: "Медленный горизонт",
+    year: 2015,
+    minutes: 160,
+    age: "16+",
+    genres: ["Драма", "Мелодрама", "Фантастика"],
+    countries: ["Россия"],
+    rating: 7.5,
+  },
+  {
+    id: 19,
+    title: "Тихий ветер",
+    year: 2010,
+    minutes: 167,
+    age: "18+",
+    genres: ["Боевик", "Комедия", "Мелодрама"],
+    countries: ["Россия", "США"],
+    rating: 0.0,
+  },
+  {
+    id: 20,
+    title: "Яркий вокзал",
+    year: 2001,
+    minutes: 98,
+    age: "0+",
+    genres: ["Ужасы"],
+    countries: ["США", "Франция"],
+    rating: 8.0,
+  },
+  {
+    id: 21,
+    title: "Последний экран",
+    year: 2022,
+    minutes: 95,
+    age: "18+",
+    genres: ["Боевик", "Драма", "Ужасы"],
+    countries: ["Великобритания", "Канада"],
+    rating: 10.0,
+  },
+  {
+    id: 22,
+    title: "Красный путь",
+    year: 1975,
+    minutes: 99,
+    age: "0+",
+    genres: ["Мелодрама", "Ужасы"],
+    countries: ["Великобритания", "США"],
+    rating: 0.0,
+  },
+  {
+    id: 23,
+    title: "Старый свет",
+    year: 2018,
+    minutes: 146,
+    age: "6+",
+    genres: ["Драма", "Комедия"],
+    countries: ["Германия", "США"],
+    rating: 0.0,
+  },
+  {
+    id: 24,
+    title: "Летний снег",
+    year: 2004,
+    minutes: 93,
+    age: "12+",
+    genres: ["Драма", "Мелодрама", "Ужасы"],
+    countries: ["Канада"],
+    rating: 9.0,
+  },
+  {
+    id: 25,
+    title: "Железный берег",
+    year: 1996,
+    minutes: 87,
+    age: "18+",
+    genres: ["Триллер", "Фантастика"],
+    countries: ["Великобритания"],
+    rating: 10.0,
+  },
+  {
+    id: 26,
+    title: "Забытый берег",
+    year: 1990,
+    minutes: 159,
+    age: "12+",
+    genres: ["Мелодрама"],
+    countries: ["США"],
+    rating: 5.0,
+  },
+  {
+    id: 27,
+    title: "Чужой экран",
+    year: 2014,
+    minutes: 182,
+    age: "0+",
+    genres: ["Комедия", "Фантастика"],
+    countries: ["Германия", "Франция"],
+    rating: 0.0,
+  },
+  {
+    id: 28,
+    title: "Ночной остров",
+    year: 1995,
+    minutes: 93,
+    age: "6+",
+    genres: ["Боевик", "Ужасы", "Фантастика"],
+    countries: ["Великобритания", "Германия"],
+    rating: 10.0,
+  },
+  {
+    id: 29,
+    title: "Забытый двор",
+    year: 2023,
+    minutes: 139,
+    age: "0+",
+    genres: ["Комедия"],
+    countries: ["Канада"],
+    rating: 7.0,
+  },
+  {
+    id: 30,
+    title: "Бесконечный рубеж",
+    year: 1999,
+    minutes: 88,
+    age: "6+",
+    genres: ["Боевик", "Ужасы", "Фантастика"],
+    countries: ["Великобритания"],
+    rating: 6.0,
+  },
+  {
+    id: 31,
+    title: "Седьмой берег",
+    year: 1998,
+    minutes: 112,
+    age: "6+",
+    genres: ["Мелодрама", "Фантастика"],
+    countries: ["США"],
+    rating: 9.0,
+  },
+  {
+    id: 32,
+    title: "Стеклянный рубеж",
+    year: 1983,
+    minutes: 144,
+    age: "6+",
+    genres: ["Боевик", "Комедия", "Ужасы"],
+    countries: ["США"],
+    rating: 6.0,
+  },
+  {
+    id: 33,
+    title: "Чужой ветер",
+    year: 2016,
+    minutes: 115,
+    age: "12+",
+    genres: ["Триллер"],
+    countries: ["Канада", "США"],
+    rating: 5.0,
+  },
+  {
+    id: 34,
+    title: "Ночной город",
+    year: 2007,
+    minutes: 89,
+    age: "16+",
+    genres: ["Мелодрама"],
+    countries: ["Германия"],
+    rating: 7.0,
+  },
+  {
+    id: 35,
+    title: "Последний горизонт",
+    year: 1986,
+    minutes: 154,
+    age: "12+",
+    genres: ["Комедия"],
+    countries: ["Канада"],
+    rating: 5.0,
+  },
+  {
+    id: 36,
+    title: "Ночной портрет",
+    year: 2019,
+    minutes: 86,
+    age: "0+",
+    genres: ["Боевик", "Мелодрама", "Триллер"],
+    countries: ["Германия"],
+    rating: 0.0,
   },
 ];
 
 export const GENRES = [
   "Боевик",
   "Драма",
+  "Комедия",
   "Мелодрама",
   "Триллер",
+  "Ужасы",
   "Фантастика",
 ];
 
-export const COUNTRIES = ["Великобритания", "Германия", "Канада", "Россия", "США"];
+export const COUNTRIES = [
+  "Великобритания",
+  "Германия",
+  "Канада",
+  "Россия",
+  "США",
+  "Франция",
+];
 
-export const YEARS = [1972, 1975, 1994, 1997, 1999, 2008, 2009, 2010, 2012, 2014, 2020];
+export const YEARS = [1972, 1975, 1979, 1983, 1986, 1989, 1990, 1993, 1994, 1995, 1996, 1997, 1998, 1999, 2001, 2004, 2005, 2007, 2008, 2009, 2010, 2012, 2013, 2014, 2015, 2016, 2018, 2019, 2020, 2022, 2023];
 
 export interface MockReview {
   author: string;
@@ -165,10 +426,14 @@ export const CARD = {
 };
 
 export const COLLECTIONS = [
-  { title: "Лучшая фантастика", owner: "alex_movie", isPublic: true, films: [1, 2, 4, 8] },
-  { title: "Пересмотреть на выходных", owner: "alex_movie", isPublic: false, films: [3, 5] },
-  { title: "Оскароносные драмы", owner: "nastya_watches", isPublic: true, films: [9, 10, 12] },
+  { title: "Лучшая фантастика", owner: "alex_movie", isPublic: true, films: [1, 2, 4] },
+  { title: "Пересмотреть на выходных", owner: "alex_movie", isPublic: false, films: [3, 9] },
+  { title: "Оскароносные драмы", owner: "nastya_watches", isPublic: true, films: [12, 11, 10] },
   { title: "Фильмы Тарантино", owner: "elena_cinema", isPublic: true, films: [5, 6, 7] },
+  { title: "Классика для вечера", owner: "olga_popcorn", isPublic: true, films: [8, 9] },
+  { title: "Список на праздники", owner: "sveta_films", isPublic: false, films: [10, 12] },
+  { title: "Открытия последних лет", owner: "olga_popcorn", isPublic: true, films: [25, 34, 18] },
+  { title: "Черновики для разбора", owner: "ivan_critic", isPublic: false, films: [31, 28] },
 ];
 
 export type PanelStep =
@@ -187,7 +452,7 @@ export const RUN: PanelStep[] = [
   { kind: "text", text: "Соберу запрос по витрине." },
   {
     kind: "tool",
-    name: "run_sql",
+    name: "run_read_query",
     sql: "SELECT f.title, f.release_year\nFROM api.films f\nJOIN api.film_genres fg ON fg.film_id = f.film_id\nJOIN api.genres g ON g.genre_id = fg.genre_id\nWHERE g.name = 'Фантастика' AND f.release_year >= 2010\nORDER BY f.release_year",
     decision: "refused",
     reason: "колонка f.title вне списка разрешённых имён витрины",
@@ -198,7 +463,7 @@ export const RUN: PanelStep[] = [
   },
   {
     kind: "tool",
-    name: "run_sql",
+    name: "run_read_query",
     sql: "SELECT title, release_year\nFROM api.films\nWHERE film_id IN (\n  SELECT film_id FROM api.film_genres\n  WHERE genre_id IN (SELECT genre_id FROM api.genres WHERE name = 'Фантастика')\n)\nAND release_year >= 2010\nORDER BY release_year",
     decision: "allowed",
     rows: [

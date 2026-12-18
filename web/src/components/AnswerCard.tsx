@@ -1,5 +1,5 @@
 import type { AskResponse, Interaction, ReplyPayload, StreamEvent } from "../api";
-import { rowsWord } from "../format";
+import { layerWord, rowsWord } from "../format";
 import { Badge } from "./Badge";
 import { InteractionCard } from "./InteractionCard";
 import { Markdown } from "./Markdown";
@@ -41,7 +41,7 @@ export function AnswerCard({
         <div className="card-top">
           {response !== null ? <Badge decision={response.decision} /> : <span className="tag">идёт</span>}
           {response !== null && response.refusal_layer !== "" && (
-            <span className="layer">{response.refusal_layer}</span>
+            <span className="layer">{layerWord(response.refusal_layer)}</span>
           )}
           {response?.truncated === true && <span className="flag">ответ обрезан</span>}
         </div>

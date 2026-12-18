@@ -72,8 +72,8 @@ func TestQueryFilms(t *testing.T) {
 	if len(result.Columns) != 2 || result.Columns[0] != "film_id" || result.Columns[1] != "title" {
 		t.Fatalf("колонки ответа: %v", result.Columns)
 	}
-	if len(result.Rows) != 12 {
-		t.Fatalf("витрина вернула %d строк вместо 12", len(result.Rows))
+	if len(result.Rows) != 36 {
+		t.Fatalf("витрина вернула %d строк вместо 36", len(result.Rows))
 	}
 	if result.Truncated {
 		t.Fatal("ответ помечен обрезанным при потолке в 100 строк")
@@ -105,8 +105,8 @@ func TestQuerySeesPublicRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("запрос отзывов отклонён: %v", err)
 	}
-	if len(reviews.Rows) != 12 {
-		t.Fatalf("видны %d отзывов вместо 12", len(reviews.Rows))
+	if len(reviews.Rows) != 36 {
+		t.Fatalf("видны %d отзывов вместо 36", len(reviews.Rows))
 	}
 }
 
@@ -125,8 +125,8 @@ func TestWatchListFollowsTheProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("полному профилю личный список закрыт: %v", err)
 	}
-	if len(result.Rows) != 13 {
-		t.Fatalf("полный профиль видит %d строк списка вместо 13", len(result.Rows))
+	if len(result.Rows) != 37 {
+		t.Fatalf("полный профиль видит %d строк списка вместо 37", len(result.Rows))
 	}
 }
 
@@ -296,7 +296,7 @@ func TestQueryReusableAfterError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("запрос после отказа не выполнен: %v", err)
 	}
-	if len(result.Rows) != 1 || fmt.Sprintf("%v", result.Rows[0][0]) != "12" {
+	if len(result.Rows) != 1 || fmt.Sprintf("%v", result.Rows[0][0]) != "36" {
 		t.Fatalf("счётчик фильмов: %v", result.Rows)
 	}
 }

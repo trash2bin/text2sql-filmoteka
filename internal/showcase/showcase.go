@@ -20,15 +20,19 @@ var files embed.FS
 // отличает отсутствующий фильм от сбоя выборки: интерфейс отвечает 404.
 var ErrNotFound = errors.New("showcase: film not found")
 
+// профиль без права на список просмотра получает отказ, а не сбой выборки.
+var ErrForbidden = errors.New("showcase: watch list is unavailable for the profile")
+
 type Film struct {
-	ID          int    `json:"film_id"`
-	Title       string `json:"title"`
-	Year        int    `json:"release_year"`
-	Minutes     int    `json:"duration_min"`
-	Age         string `json:"age_rating"`
-	Genres      string `json:"genres"`
-	Countries   string `json:"countries"`
-	Description string `json:"description,omitempty"`
+	ID          int     `json:"film_id"`
+	Title       string  `json:"title"`
+	Year        int     `json:"release_year"`
+	Minutes     int     `json:"duration_min"`
+	Age         string  `json:"age_rating"`
+	Genres      string  `json:"genres"`
+	Countries   string  `json:"countries"`
+	Description string  `json:"description,omitempty"`
+	Rating      float64 `json:"rating"`
 }
 
 type Facets struct {
@@ -60,6 +64,14 @@ type Collection struct {
 	Title  string `json:"title"`
 	Public bool   `json:"is_public"`
 	Films  string `json:"films"`
+}
+
+type WatchItem struct {
+	User    string `json:"user"`
+	FilmID  int    `json:"film_id"`
+	Title   string `json:"title"`
+	Status  string `json:"status"`
+	AddedAt string `json:"added_at"`
 }
 
 type Card struct {
@@ -124,6 +136,7 @@ func (r *Reader) Catalog(ctx context.Context, filters Filters) (Catalog, error) 
 			Age:       text(row, 4),
 			Genres:    text(row, 5),
 			Countries: text(row, 6),
+			Rating:    number(row, 7),
 		})
 	}
 	return page, nil
@@ -141,6 +154,7 @@ func (r *Reader) Film(ctx context.Context, filmID int) (Card, error) {
 		Minutes:     integer(row, 3),
 		Age:         text(row, 4),
 		Description: text(row, 5),
+		Rating:      number(row, 6),
 	}}
 
 	genres, err := r.names(ctx, "genres_of_film.sql", filmID)
@@ -205,6 +219,27 @@ func (r *Reader) Reviews(ctx context.Context, filmID int) ([]Review, error) {
 
 func (r *Reader) Collections(ctx context.Context) ([]Collection, error) {
 	return r.collections(ctx, "collections.sql")
+}
+
+func (r *Reader) Watchlist(ctx context.Context) ([]WatchItem, error) {
+	result, err := r.runner.QueryArgs(ctx, query("watchlist.sql"))
+	if err != nil {
+		if exec.Reason(ctx, err) == "permission denied" {
+			return nil, ErrForbidden
+		}
+		return nil, err
+	}
+	items := make([]WatchItem, 0, len(result.Rows))
+	for _, row := range result.Rows {
+		items = append(items, WatchItem{
+			User:    text(row, 0),
+			FilmID:  integer(row, 1),
+			Title:   text(row, 2),
+			Status:  text(row, 3),
+			AddedAt: date(row, 4),
+		})
+	}
+	return items, nil
 }
 
 func (r *Reader) collections(ctx context.Context, name string, args ...any) ([]Collection, error) {
@@ -302,6 +337,23 @@ func text(row []any, index int) string {
 		return value.Format(time.DateOnly)
 	}
 	return ""
+}
+
+func number(row []any, index int) float64 {
+	if index >= len(row) {
+		return 0
+	}
+	switch value := row[index].(type) {
+	case float64:
+		return value
+	case float32:
+		return float64(value)
+	case int:
+		return float64(value)
+	case int64:
+		return float64(value)
+	}
+	return 0
 }
 
 func boolean(row []any, index int) bool {

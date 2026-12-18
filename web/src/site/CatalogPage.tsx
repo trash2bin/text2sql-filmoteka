@@ -1,23 +1,40 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getCatalog } from "../api";
 import type { CatalogFilters, CatalogPage, Film } from "../api";
-import { errorText } from "../format";
+import { errorText, hoursText, ratingText } from "../format";
 import { linkProps } from "../router";
 
 type Layout = "grid" | "list";
 
 const LAYOUT_KEY = "filmoteka.layout";
+const SEARCH_DELAY_MS = 250;
 
 function readLayout(): Layout {
-  const stored = window.localStorage.getItem(LAYOUT_KEY);
-  return stored === "grid" ? "grid" : "list";
+  try {
+    return window.localStorage.getItem(LAYOUT_KEY) === "grid" ? "grid" : "list";
+  } catch {
+    return "list";
+  }
 }
 
 export function CatalogPage() {
   const [filters, setFilters] = useState<CatalogFilters>({});
+  const [search, setSearch] = useState("");
   const [page, setPage] = useState<CatalogPage | null>(null);
   const [error, setError] = useState("");
   const [layout, setLayout] = useState<Layout>(readLayout);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setFilters((current) => {
+        if ((current.q ?? "") === search) {
+          return current;
+        }
+        return { ...current, q: search };
+      });
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let alive = true;
@@ -30,7 +47,6 @@ export function CatalogPage() {
       })
       .catch((problem: unknown) => {
         if (alive) {
-          setPage(null);
           setError(errorText(problem));
         }
       });
@@ -40,12 +56,17 @@ export function CatalogPage() {
   }, [filters]);
 
   const resetFilters = useCallback(() => {
+    setSearch("");
     setFilters({});
   }, []);
 
   const changeLayout = useCallback((next: Layout) => {
     setLayout(next);
-    window.localStorage.setItem(LAYOUT_KEY, next);
+    try {
+      window.localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // без хранилища выбор вида живёт до перезагрузки
+    }
   }, []);
 
   const facets = useMemo(
@@ -53,7 +74,7 @@ export function CatalogPage() {
     [page],
   );
 
-  const films = page?.films ?? [];
+  const films = error === "" ? (page?.films ?? []) : [];
 
   return (
     <>
@@ -149,8 +170,8 @@ export function CatalogPage() {
             type="text"
             aria-label="поиск по названию"
             placeholder="название"
-            value={filters.q ?? ""}
-            onChange={(event) => setFilters((current) => ({ ...current, q: event.target.value }))}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
           />
         </label>
       </div>
@@ -158,7 +179,7 @@ export function CatalogPage() {
       {error !== "" && <p className="error">каталог недоступен: {error}</p>}
       {error === "" && page === null && <p className="muted">загружаем каталог</p>}
 
-      {page !== null && films.length === 0 && (
+      {error === "" && page !== null && films.length === 0 && (
         <div className="empty">
           <p className="empty-title">ничего не нашлось</p>
           <p className="muted">попробуйте другой жанр, страну или год — или сбросьте фильтры</p>
@@ -176,7 +197,9 @@ export function CatalogPage() {
               <span className="tile-title">{film.title}</span>
               <span className="tile-tags">{film.genres}</span>
               <span className="tile-meta">
-                {film.duration_min} мин · {film.age_rating}
+                {hoursText(film.duration_min)} ч ·{" "}
+                {film.rating !== undefined && film.rating > 0 ? `${ratingText(film.rating)}/10 · ` : ""}
+                {film.age_rating}
               </span>
             </a>
           ))}
@@ -195,6 +218,7 @@ function FilmTable({ films }: { films: Film[] }) {
         <span>год</span>
         <span>название</span>
         <span className="cell-num">длительность</span>
+        <span className="cell-num">оценка</span>
         <span>возраст</span>
         <span>жанры</span>
       </div>
@@ -202,7 +226,10 @@ function FilmTable({ films }: { films: Film[] }) {
         <a key={film.film_id} className="rows-row" {...linkProps(`/films/${film.film_id}`)}>
           <span className="cell-year">{film.release_year}</span>
           <span className="cell-title">{film.title}</span>
-          <span className="cell-num">{film.duration_min} мин</span>
+          <span className="cell-num">{hoursText(film.duration_min)} ч</span>
+          <span className="cell-num">
+            {film.rating !== undefined && film.rating > 0 ? ratingText(film.rating) : "—"}
+          </span>
           <span className="cell-age">{film.age_rating}</span>
           <span className="cell-genres">{film.genres}</span>
         </a>

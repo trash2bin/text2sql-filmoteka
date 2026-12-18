@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRoute } from "./router";
 import { useConversation } from "./useConversation";
 import { ChatPage } from "./pages/ChatPage";
@@ -7,17 +7,24 @@ import { CatalogPage } from "./site/CatalogPage";
 import { CollectionsPage } from "./site/CollectionsPage";
 import { FilmPage } from "./site/FilmPage";
 import { SiteShell } from "./site/SiteShell";
+import { WatchlistPage } from "./site/WatchlistPage";
 
 export default function App() {
   const route = useRoute();
-  const conversation = useConversation();
   const [panelOpen, setPanelOpen] = useState(false);
+  const conversation = useConversation(route.name === "chat" || panelOpen);
+  const closePanel = useCallback(() => setPanelOpen(false), []);
 
   if (route.name === "chat") {
     return <ChatPage conversation={conversation} />;
   }
 
-  const current = route.name === "collections" ? "collections" : "catalog";
+  const current =
+    route.name === "collections"
+      ? "collections"
+      : route.name === "watchlist"
+        ? "watchlist"
+        : "catalog";
 
   return (
     <div className="site">
@@ -32,12 +39,13 @@ export default function App() {
           {route.name === "catalog" && <CatalogPage />}
           {route.name === "film" && <FilmPage filmId={route.id} />}
           {route.name === "collections" && <CollectionsPage />}
+          {route.name === "watchlist" && <WatchlistPage />}
         </main>
 
         <AssistantPanel
           conversation={conversation}
           open={panelOpen}
-          onClose={() => setPanelOpen(false)}
+          onClose={closePanel}
         />
       </div>
     </div>

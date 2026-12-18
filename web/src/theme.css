@@ -151,6 +151,16 @@ button.ghost[aria-pressed="true"] {
   color: var(--text-display);
 }
 
+button.secondary {
+  border-color: var(--border-visible);
+  color: var(--text-secondary);
+}
+
+button.secondary:hover:not(:disabled) {
+  border-color: var(--text-secondary);
+  color: var(--text-display);
+}
+
 button[type="submit"] {
   border-color: transparent;
   background: var(--text-display);

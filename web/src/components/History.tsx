@@ -1,5 +1,5 @@
 import type { AuditEntry } from "../api";
-import { clock, rowsWord } from "../format";
+import { clock, layerWord, rowsWord } from "../format";
 import { Badge } from "./Badge";
 
 interface Props {
@@ -32,7 +32,7 @@ export function History({ entries, error, selected, onSelect }: Props) {
                   {clock(entry.created_at)}
                 </time>
                 <Badge decision={entry.decision} />
-                {entry.refusal_layer !== "" && <span className="layer">{entry.refusal_layer}</span>}
+                {entry.refusal_layer !== "" && <span className="layer">{layerWord(entry.refusal_layer)}</span>}
                 <span className="audit-nums">
                   {entry.row_count} {rowsWord(entry.row_count)} · {entry.duration_ms} мс
                 </span>

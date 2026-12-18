@@ -1,4 +1,4 @@
 -- фильмы видны всем
--- expect: 12
+-- expect: 36
 SET ROLE agent_public;
 SELECT count(*) FROM api.films;

@@ -23,8 +23,9 @@ export interface RunView {
  * страницы, потому что панель и полная страница чата показывают одно и то же.
  * Адрес разговора приходит cookie и живёт на сервере, поэтому лента после
  * перезагрузки пуста, а прошлые прогоны находятся в журнале по фильтру диалога.
+ * Опрос журнала идёт только пока разговор виден: на странице чата или в открытой панели.
  */
-export function useConversation() {
+export function useConversation(active = true) {
   const [turns, setTurns] = useState<RunView[]>([]);
   const [dialogId, setDialogId] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -66,12 +67,15 @@ export function useConversation() {
   }, [dialogId]);
 
   useEffect(() => {
+    if (!active || dialogId === null) {
+      return;
+    }
     void refreshHistory();
     const timer = setInterval(() => {
       void refreshHistory();
     }, HISTORY_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [refreshHistory]);
+  }, [active, dialogId, refreshHistory]);
 
   const patch = useCallback((stream: number, change: (view: RunView) => RunView) => {
     setTurns((current) =>

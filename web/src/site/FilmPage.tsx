@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getFilm } from "../api";
 import type { FilmCard } from "../api";
-import { errorText } from "../format";
+import { errorText, hoursText, ratingText } from "../format";
 import { linkProps } from "../router";
 
 interface Props {
@@ -46,8 +46,11 @@ export function FilmPage({ filmId }: Props) {
           <div className="film-head">
             <h2>{card.film.title}</h2>
             <p className="film-meta">
-              {card.film.release_year} · {card.film.duration_min} мин · {card.film.age_rating} ·{" "}
-              {card.film.genres} · {card.film.countries}
+              {card.film.release_year} · {hoursText(card.film.duration_min)} ч ·{" "}
+              {card.film.rating !== undefined && card.film.rating > 0
+                ? `${ratingText(card.film.rating)}/10 · `
+                : ""}
+              {card.film.age_rating} · {card.film.genres} · {card.film.countries}
             </p>
           </div>
 

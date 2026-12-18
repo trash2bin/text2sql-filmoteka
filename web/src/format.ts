@@ -25,6 +25,45 @@ export function decisionWord(decision: string | undefined): string {
   }
 }
 
+/** Слои отказа приходят кодом, подписи делает интерфейс. */
+export function layerWord(layer: string | undefined): string {
+  switch (layer) {
+    case "guard":
+      return "проверка запроса";
+    case "llm":
+      return "модель";
+    case "validator":
+      return "проверка запроса";
+    case "database":
+      return "исполнение";
+    default:
+      return layer ?? "";
+  }
+}
+
+export function hoursText(minutes: number): string {
+  return (minutes / 60).toFixed(2).replace(".", ",");
+}
+
+export function ratingText(rating: number): string {
+  return rating.toFixed(1).replace(".", ",");
+}
+
+export function statusWord(status: string): string {
+  switch (status) {
+    case "planned":
+      return "хочу посмотреть";
+    case "watching":
+      return "смотрю";
+    case "completed":
+      return "посмотрел";
+    case "dropped":
+      return "бросил";
+    default:
+      return status;
+  }
+}
+
 /** Причины провала вызова тула приходят кодом, подписи делает интерфейс. */
 export function failureWord(failure: string): string {
   switch (failure) {

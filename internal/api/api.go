@@ -71,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/catalog", s.handleCatalog)
 	mux.HandleFunc("GET /api/films/{id}", s.handleFilm)
 	mux.HandleFunc("GET /api/collections", s.handleCollections)
+	mux.HandleFunc("GET /api/watchlist", s.handleWatchlist)
 	mux.HandleFunc("GET /api/reviews", s.handleReviews)
 	mux.HandleFunc("GET /api/audit", s.handleAudit)
 	mux.HandleFunc("POST /api/ask", s.handleAsk)
@@ -147,6 +148,19 @@ func (s *Server) handleCollections(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{"collections": collections})
+}
+
+func (s *Server) handleWatchlist(writer http.ResponseWriter, request *http.Request) {
+	items, err := s.showcase.Watchlist(request.Context())
+	if errors.Is(err, showcase.ErrForbidden) {
+		writeError(writer, http.StatusForbidden, "список просмотра доступен только в полном профиле")
+		return
+	}
+	if err != nil {
+		s.fail(writer, http.StatusInternalServerError, "список просмотра недоступен", err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"watchlist": items})
 }
 
 func (s *Server) handleReviews(writer http.ResponseWriter, request *http.Request) {

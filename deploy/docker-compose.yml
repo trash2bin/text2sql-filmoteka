@@ -9,8 +9,8 @@ services:
     ports:
       - "55432:5432"
     volumes:
-      # только данные фильмотеки; роли и права применяет scripts/provision.sh
-      - ../db/init/00_filmoteka.sql:/docker-entrypoint-initdb.d/00_filmoteka.sql:ro
+      # схема и демонстрационные данные фильмотеки; роли и права применяет scripts/provision.sh
+      - ../db/init:/docker-entrypoint-initdb.d:ro
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lab -d filmoteka"]

@@ -5,10 +5,11 @@ export type Route =
   | { name: "catalog" }
   | { name: "film"; id: number }
   | { name: "collections" }
+  | { name: "watchlist" }
   | { name: "chat" };
 
 /**
- * Три маршрута и один сохранённый: разбор адреса дешевле библиотеки роутера, а
+ * Маршруты и один сохранённый: разбор адреса дешевле библиотеки роутера, а
  * сервер и так отдаёт страницу на любой путь без точки.
  */
 export function parseRoute(pathname: string): Route {
@@ -18,6 +19,9 @@ export function parseRoute(pathname: string): Route {
   }
   if (clean === "/collections") {
     return { name: "collections" };
+  }
+  if (clean === "/watchlist") {
+    return { name: "watchlist" };
   }
   if (clean === "/chat") {
     return { name: "chat" };
@@ -55,7 +59,14 @@ export function linkProps(path: string) {
   return {
     href: path,
     onClick: (event: MouseEvent<HTMLAnchorElement>) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
         return;
       }
       event.preventDefault();

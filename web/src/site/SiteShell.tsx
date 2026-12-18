@@ -3,7 +3,7 @@ import { linkProps } from "../router";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface Props {
-  current: "catalog" | "collections" | "chat";
+  current: "catalog" | "collections" | "watchlist" | "chat";
   panelOpen?: boolean;
   onTogglePanel?: () => void;
   /** на странице чата панель не нужна: там тот же разговор во всю ширину */
@@ -25,6 +25,9 @@ export function SiteShell({
         </a>
         <a aria-current={current === "collections" ? "page" : undefined} {...linkProps("/collections")}>
           коллекции
+        </a>
+        <a aria-current={current === "watchlist" ? "page" : undefined} {...linkProps("/watchlist")}>
+          список
         </a>
         <a aria-current={current === "chat" ? "page" : undefined} {...linkProps("/chat")}>
           чат
