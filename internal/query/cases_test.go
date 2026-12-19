@@ -189,6 +189,19 @@ func TestAnalyticQueries(t *testing.T) {
 				"SELECT film_id, n, round(n * 100.0 / sum(n) OVER (), 1) AS share " +
 				"FROM per_film ORDER BY n DESC",
 		},
+		{
+			name:     "жанры фильма списком",
+			question: "жанры каждого фильма одной строкой",
+			sql: "SELECT f.title, string_agg(DISTINCT g.name, ', ' ORDER BY g.name) AS genres " +
+				"FROM api.films f JOIN api.film_genres fg ON fg.film_id = f.film_id " +
+				"JOIN api.genres g ON g.genre_id = fg.genre_id GROUP BY f.title ORDER BY f.title",
+		},
+		{
+			name:     "массив, json и булевы свёртки",
+			question: "собери заголовки коллекций массивом и json, проверь флаги",
+			sql: "SELECT array_agg(title), json_agg(title), jsonb_agg(title), " +
+				"bool_and(is_public), bool_or(is_public), every(is_public) FROM api.collections",
+		},
 	}
 
 	for _, test := range cases {

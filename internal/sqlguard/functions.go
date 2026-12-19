@@ -10,6 +10,8 @@ import (
 // агрегаты и скалярные функции, которых достаточно для вопросов к фильмотеке
 var DefaultFunctions = []string{
 	"count", "sum", "avg", "min", "max",
+	"string_agg", "array_agg", "json_agg", "jsonb_agg",
+	"bool_and", "bool_or", "every",
 	"round", "ceil", "floor", "abs",
 	"coalesce", "nullif", "greatest", "least",
 	"lower", "upper", "length", "char_length", "trim", "btrim",
