@@ -32,8 +32,9 @@ DOCX = OUT / "КУРСАЧ.docx"
 PDF = OUT / "КУРСАЧ.pdf"
 
 FIGURE_WIDTH = Cm(16)
-TOC_TAB_POS = Cm(16.4)
+TOC_TAB_POS = Cm(16.5)
 CODE_FONT = "Courier New"
+TOTAL_PAGES = 0
 
 
 @dataclass
@@ -41,7 +42,12 @@ class TocEntry:
     level: int
     title: str
     bookmark: str
+    number: str = ""
     page: int = 0
+
+    @property
+    def label(self) -> str:
+        return f"{self.number}. {self.title}" if self.number else self.title
 
 
 @dataclass
@@ -52,6 +58,8 @@ class Builder:
     tables: int = 0
     listings: int = 0
     bookmark_id: int = 0
+    numbers: list[int] = field(default_factory=lambda: [0, 0, 0])
+    pages: int = 0
 
     def next_bookmark(self) -> tuple[str, int]:
         self.bookmark_id += 1
@@ -103,7 +111,7 @@ def ensure_styles(doc: Document) -> None:
         style = doc.styles.add_style("Code", WD_STYLE_TYPE.PARAGRAPH)
         style.base_style = style_of(doc, "Normal")
         style.font.name = CODE_FONT
-        style.font.size = Pt(10)
+        style.font.size = Pt(12)
         fmt = style.paragraph_format
         fmt.first_line_indent = Cm(0)
         fmt.left_indent = Cm(0)
@@ -126,6 +134,34 @@ def ensure_styles(doc: Document) -> None:
         shd.set(qn("w:val"), "clear")
         shd.set(qn("w:fill"), "F5F5F5")
         ppr.append(shd)
+
+    if "Numbered" not in names:
+        style = doc.styles.add_style("Numbered", WD_STYLE_TYPE.PARAGRAPH)
+        style.base_style = style_of(doc, "Normal")
+        fmt = style.paragraph_format
+        fmt.left_indent = Cm(1)
+        fmt.first_line_indent = Cm(-1)
+        fmt.alignment = WD_ALIGN_PARAGRAPH.LEFT
+
+    fix_heading_suffix(doc)
+
+
+def fix_heading_suffix(doc: Document) -> None:
+    """Разделитель номера заголовка — пробел: с табуляцией двузначный номер
+    вида «10.1.» перекрывает позицию табуляции и слипается с текстом."""
+    heading_styles = {
+        style_of(doc, name).style_id for name in ("Heading 1", "Heading 2", "Heading 3")
+    }
+    numbering = doc.part.numbering_part.element
+    for level in numbering.iter(qn("w:lvl")):
+        style = level.find(qn("w:pStyle"))
+        if style is None or style.get(qn("w:val")) not in heading_styles:
+            continue
+        suff = level.find(qn("w:suff"))
+        if suff is None:
+            suff = OxmlElement("w:suff")
+            level.find(qn("w:rPr")).addprevious(suff)
+        suff.set(qn("w:val"), "space")
 
 
 def new_section(doc: Document, landscape: bool) -> None:
@@ -225,6 +261,7 @@ def outline_hidden(paragraph) -> None:
 
 
 INLINE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))")
+NUMBERED = re.compile(r"^\d+\.\s")
 
 DIRECTIVES: dict[str, dict] = {
     "[[center]]": {"align": WD_ALIGN_PARAGRAPH.CENTER},
@@ -238,6 +275,14 @@ DIRECTIVES: dict[str, dict] = {
 
 
 def add_inline(paragraph, text: str) -> None:
+    if "__NUMPAGES__" in text:
+        head, _, tail = text.partition("__NUMPAGES__")
+        if head:
+            paragraph.add_run(head)
+        add_field(paragraph, " NUMPAGES ", str(TOTAL_PAGES or 1))
+        if tail:
+            add_inline(paragraph, tail)
+        return
     for chunk in INLINE.split(text):
         if not chunk:
             continue
@@ -248,7 +293,7 @@ def add_inline(paragraph, text: str) -> None:
         elif chunk.startswith("`") and chunk.endswith("`"):
             run = paragraph.add_run(chunk[1:-1])
             run.font.name = CODE_FONT
-            run.font.size = Pt(12)
+            run.font.size = Pt(11)
         elif chunk.startswith("[") and "](" in chunk:
             label, url = chunk[1:-1].split("](", 1)
             add_external_link(paragraph, label, url)
@@ -314,6 +359,13 @@ class Markdown:
             if stripped.startswith("#"):
                 self.heading(stripped)
                 i += 1
+                continue
+
+            if NUMBERED.match(stripped):
+                while i < len(lines) and NUMBERED.match(lines[i].strip()):
+                    p = paragraph(self.doc, "Numbered")
+                    add_inline(p, lines[i].strip())
+                    i += 1
                 continue
 
             if stripped.startswith("- "):
@@ -384,6 +436,7 @@ class Markdown:
         s = line.strip()
         return (
             s.startswith(("#", "|", "- ", "```", "!fig ", "!tab ", "[["))
+            or bool(NUMBERED.match(s))
             or s == ""
         )
 
@@ -398,15 +451,21 @@ class Markdown:
             raise ValueError(f"неизвестный уровень заголовка: {line}")
         p = paragraph(self.doc, style)
         p.add_run(title)
+        number = ""
         if unnumbered:
             number_off(p)
+        else:
+            self.b.numbers[level - 1] += 1
+            for deeper in range(level, len(self.b.numbers)):
+                self.b.numbers[deeper] = 0
+            number = ".".join(str(n) for n in self.b.numbers[:level])
         if title.strip().lower() in ("содержание", "оглавление"):
             outline_hidden(p)
             return
         name, bid = self.b.next_bookmark()
         add_bookmark(p, name, bid)
         if level <= 3:
-            self.b.toc.append(TocEntry(level, title, name))
+            self.b.toc.append(TocEntry(level, title, name, number))
 
     def figure(self, spec: str) -> None:
         path_part, _, rest = spec.partition("|")
@@ -422,7 +481,7 @@ class Markdown:
         p.add_run().add_picture(str(path), width=figure_width)
         self.b.figures += 1
         cap = paragraph(self.doc, "Caption")
-        cap.add_run(f"Рис. {self.b.figures} {caption.strip()}")
+        cap.add_run(f"Рис. {self.b.figures} {caption.strip()}").font.size = Pt(14)
 
     def table(self, rows: list[list[str]], caption: str | None) -> None:
         if caption:
@@ -431,12 +490,16 @@ class Markdown:
             cap.paragraph_format.first_line_indent = Cm(0)
             cap.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
             cap.paragraph_format.keep_with_next = True
-            cap.add_run(f"Таблица {self.b.tables} — {caption}")
+            cap.add_run(f"Таблица {self.b.tables} — {caption}").font.size = Pt(14)
         width = max(len(r) for r in rows)
         table = self.doc.add_table(rows=len(rows), cols=width)
         table.style = style_of(self.doc, "Table Grid")
         table.alignment = WD_TABLE_ALIGNMENT.CENTER
         for r, row in enumerate(rows):
+            tr_pr = table.rows[r]._tr.get_or_add_trPr()
+            tr_pr.append(OxmlElement("w:cantSplit"))
+            if r == 0:
+                tr_pr.append(OxmlElement("w:tblHeader"))
             for c in range(width):
                 cell = table.cell(r, c)
                 cell.text = ""
@@ -453,7 +516,7 @@ class Markdown:
                     p.alignment = WD_ALIGN_PARAGRAPH.LEFT
                     add_inline(p, text)
                 for run in p.runs:
-                    run.font.size = Pt(12)
+                    run.font.size = Pt(14)
         if caption is None:
             self.b.tables += 1
         self.doc.add_paragraph()
@@ -475,7 +538,7 @@ class Markdown:
             cap.paragraph_format.first_line_indent = Cm(0)
             cap.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
             cap.paragraph_format.keep_with_next = True
-            cap.add_run(f"Листинг {self.b.listings} — {caption}")
+            cap.add_run(f"Листинг {self.b.listings} — {caption}").font.size = Pt(14)
         for line in body:
             p = paragraph(self.doc, "Code")
             p.add_run(line.replace("\t", "    ") if line else " ")
@@ -494,7 +557,7 @@ def add_toc(doc: Document, entries: list[TocEntry]) -> None:
     run = first.add_run()
     instr = OxmlElement("w:instrText")
     instr.set(qn("xml:space"), "preserve")
-    instr.text = ' TOC \\o "1-2" \\h \\z \\u '
+    instr.text = ' TOC \\o "1-3" \\h \\z \\u '
     run._r.append(instr)
     run = first.add_run()
     separate = OxmlElement("w:fldChar")
@@ -506,7 +569,7 @@ def add_toc(doc: Document, entries: list[TocEntry]) -> None:
         p.paragraph_format.tab_stops.add_tab_stop(
             TOC_TAB_POS, WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS
         )
-        add_anchor_link(p, entry.title, entry.bookmark)
+        add_anchor_link(p, entry.label, entry.bookmark)
         p.add_run("\t")
         add_field(p, f" PAGEREF {entry.bookmark} \\h ", str(entry.page or 1))
 
@@ -595,8 +658,10 @@ def build(pages: dict[str, int] | None = None) -> list[TocEntry]:
         import pymupdf
 
         total = pymupdf.open(PDF).page_count
+    global TOTAL_PAGES
+    TOTAL_PAGES = total
     for path in markdown_files():
-        text = path.read_text(encoding="utf-8").replace("{{листов}}", str(total))
+        text = path.read_text(encoding="utf-8").replace("{{листов}}", "__NUMPAGES__")
         md = Markdown(builder, ROOT)
         if "[[TOC]]" in text:
             head, _, tail = text.partition("[[TOC]]")
@@ -607,6 +672,9 @@ def build(pages: dict[str, int] | None = None) -> list[TocEntry]:
             md.render(text)
 
     enable_field_update(doc)
+    doc.core_properties.title = "Информационная система «Фильмотека»"
+    doc.core_properties.author = "И.А. Школин"
+    doc.core_properties.comments = ""
     OUT.mkdir(parents=True, exist_ok=True)
     doc.save(DOCX)
     prune_media(DOCX)
@@ -631,7 +699,10 @@ def page_map(entries: list[TocEntry], pdf: Path) -> dict[str, int]:
     # номер страницы стоит первым в извлечённом тексте: без него не отличить
     # заголовок первого уровня от упоминания того же слова в абзаце
     bodies = [re.sub(r"^[\d.]*", "", text) for text in pages]
-    titles = [re.sub(r"\s+", "", entry.title).casefold() for entry in entries]
+    titles = [
+        re.sub(r"\s+", "", entry.title).casefold() for entry in entries
+    ]
+    labels = [re.sub(r"\s+", "", entry.label).casefold() for entry in entries]
 
     start = 0
     for index, text in enumerate(pages):
@@ -643,12 +714,12 @@ def page_map(entries: list[TocEntry], pdf: Path) -> dict[str, int]:
     start += 1
 
     result: dict[str, int] = {}
-    for entry, title in zip(entries, titles):
+    for entry, title, label in zip(entries, titles, labels):
         for index in range(start, len(pages)):
             found = (
                 bodies[index].startswith(title)
                 if entry.level == 1
-                else title in pages[index]
+                else label in pages[index]
             )
             if found:
                 result[entry.bookmark] = index + 1
@@ -667,7 +738,12 @@ def main() -> int:
         pdf = to_pdf()
         pages = page_map(entries, pdf)
         if pages == previous:
-            print(f"оглавление сошлось за {attempt} прохода(ов), страниц: {len(pages)}")
+            import pymupdf
+
+            print(
+                f"оглавление сошлось за {attempt + 1} прохода(ов), "
+                f"страниц: {pymupdf.open(pdf).page_count}"
+            )
             break
         previous = pages
         entries = build(pages)

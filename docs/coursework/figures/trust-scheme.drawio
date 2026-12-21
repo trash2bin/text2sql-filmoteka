@@ -7,16 +7,16 @@
         <mxCell id="t0" value="Структурная схема системы и границы доверия" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="20" y="14" width="787" height="24" as="geometry" />
         </mxCell>
-        <mxCell id="z1" value="Браузер" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;dashed=1;dashPattern=8 4;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
+        <mxCell id="z1" value="Браузер (недоверенная часть)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.85;dashed=1;dashPattern=8 4;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="20" y="60" width="540" height="340" as="geometry" />
         </mxCell>
-        <mxCell id="z2" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;dashed=1;dashPattern=8 4;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
+        <mxCell id="z2" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.85;dashed=1;dashPattern=8 4;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="20" y="400" width="420" height="480" as="geometry" />
         </mxCell>
-        <mxCell id="z3" value="Внешний поставщик модели&lt;br&gt;(недоверенная часть)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;dashed=1;dashPattern=8 4;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
+        <mxCell id="z3" value="Внешний поставщик модели&lt;br&gt;(недоверенная часть)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.85;dashed=1;dashPattern=8 4;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="600" y="420" width="220" height="240" as="geometry" />
         </mxCell>
-        <mxCell id="z4" value="СУБД (последний рубеж)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.75;dashed=1;dashPattern=8 4;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
+        <mxCell id="z4" value="СУБД (последний рубеж,&lt;br&gt;доверенная часть)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=0.85;dashed=1;dashPattern=8 4;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="20" y="960" width="420" height="180" as="geometry" />
         </mxCell>
         <mxCell id="a1" value="Пользователь (браузер)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=1.5;align=center;verticalAlign=middle;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
@@ -62,7 +62,7 @@
           <mxGeometry x="450" y="570" width="140" height="60" as="geometry" />
         </mxCell>
         <mxCell id="p1" value="СУБД PostgreSQL&lt;br&gt;&lt;br&gt;входная роль&lt;br&gt;профиль исполнения&lt;br&gt;построчная защита строк" style="shape=process;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=1.5;align=center;verticalAlign=middle;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
-          <mxGeometry x="40" y="990" width="380" height="120" as="geometry" />
+          <mxGeometry x="40" y="1010" width="380" height="100" as="geometry" />
         </mxCell>
         <mxCell id="d3" value="строки результата" style="shape=parallelogram;perimeter=parallelogramPerimeter;fixedSize=1;size=12;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=1.5;align=center;verticalAlign=middle;shadow=0;gradientColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="240" y="890" width="160" height="60" as="geometry" />
