@@ -375,17 +375,26 @@ td.cell-null {
   background: transparent;
 }
 
-.markdown table {
-  display: block;
-  width: auto;
-  max-width: 100%;
+.markdown-table {
   margin: 12px 0;
+  max-width: 100%;
   overflow-x: auto;
+}
+
+.markdown table {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
 }
 
 .markdown th,
 .markdown td {
   padding: 8px 16px 8px 0;
+  overflow-wrap: break-word;
+}
+
+.markdown td {
+  max-width: 32ch;
 }
 
 .markdown blockquote {

@@ -19,6 +19,11 @@ export function Markdown({ text }: Props) {
           a: ({ node: _node, ...props }) => (
             <a {...props} target="_blank" rel="noreferrer noopener" />
           ),
+          table: ({ node: _node, ...props }) => (
+            <div className="markdown-table">
+              <table {...props} />
+            </div>
+          ),
         }}
       >
         {text}
