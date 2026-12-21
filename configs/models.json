@@ -1,7 +1,7 @@
 {
   "models": {
-    "deepseek/deepseek-v4.1-flash-1017": {
-      "id": "deepseek/deepseek-v4.1-flash-1017",
+    "deepseek/deepseek-v4.1-flash-1214": {
+      "id": "deepseek/deepseek-v4.1-flash-1214",
       "provider": "polza",
       "capabilities": {
         "streaming": true,

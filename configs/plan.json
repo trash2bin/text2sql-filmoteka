@@ -4,6 +4,6 @@
   "max_tool_calls": 3,
   "max_duration_ms": 60000,
   "thinking": "low",
-  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "model": "deepseek/deepseek-v4.1-flash-1214",
   "pool": "paid"
 }
