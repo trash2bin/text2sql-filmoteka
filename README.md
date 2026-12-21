@@ -12,9 +12,17 @@ RLS, `security_invoker`-представления, `READ ONLY`), а не тек
 список просмотра и ассистент, который отвечает таблицей строк и показывает, на каком слое
 защиты запрос остановлен.
 
-| Каталог | Разбор прогона |
+![Ответ ассистента с таблицей строк](docs/coursework/figures/shots/query-answer.png)
+
+## Скриншоты
+
+| Каталог фильмов | Карточка фильма |
 |---|---|
-| ![Каталог фильмов](docs/coursework/figures/shots/catalog.png) | ![Ход прогона](docs/coursework/figures/shots/query-trace.png) |
+| <img src="docs/coursework/figures/shots/catalog.png" width="460" alt="Каталог фильмов"> | <img src="docs/coursework/figures/shots/film.png" width="460" alt="Карточка фильма"> |
+
+Ход прогона: рассуждение модели, текст SQL, исход вызова и журнал.
+
+![Ход прогона](docs/coursework/figures/shots/query-trace.png)
 
 ## Как устроена защита
 
