@@ -19,12 +19,7 @@ export default function App() {
     return <ChatPage conversation={conversation} />;
   }
 
-  const current =
-    route.name === "collections"
-      ? "collections"
-      : route.name === "watchlist"
-        ? "watchlist"
-        : "catalog";
+  const current = route.name === "collections" ? "collections" : "catalog";
 
   return (
     <div className="site">
