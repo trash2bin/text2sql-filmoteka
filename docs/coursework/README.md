@@ -17,7 +17,8 @@ F9 в Word пересоберёт оглавление со ссылками.
 
 Результат: `out/КУРСАЧ.docx` и `out/КУРСАЧ.pdf` (pdf только для вычитки, в git не нужен).
 
-Требуется: `python-docx`, `pymupdf`, `soffice` (LibreOffice), `drawio` (для схем).
+Требуется: `python-docx`, `pymupdf`, `soffice` (LibreOffice), `drawio` (для схем), а также
+эталон кафедры `template.docx` — в репозиторий он не входит, положите свой.
 
 ## Разметка
 

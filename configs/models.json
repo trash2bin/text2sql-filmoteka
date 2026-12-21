@@ -20,7 +20,7 @@
   "providers": {
     "polza": {
       "name": "polza",
-      "retries": 2,
+      "retries": 5,
       "timeout_ms": 60000,
       "error_patterns": [
         {"pattern": "429|rate limit", "wait": "5s"},

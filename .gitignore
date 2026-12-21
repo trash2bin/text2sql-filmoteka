@@ -19,3 +19,11 @@
 # артефакты сборки скриптов курсовой
 __pycache__/
 *.pyc
+
+# эталон кафедры и лок-файлы офиса
+*.~lock.*
+.~lock.*
+docs/coursework/template.docx
+
+# pdf только для вычитки, собирается локально
+docs/coursework/out/*.pdf
